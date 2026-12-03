@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { Calculator, Pencil, Trash2, Truck, CheckCircle2, FileSignature, Camera, Wallet, TrendingUp, TrendingDown, FileDown, Phone, Mail, ArrowUpRight, Plus, Copy, X, MapPin } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import {
@@ -21,8 +21,7 @@ import ReceiptThumbnail from "./ReceiptThumbnail";
 import PhotoThumbnail from "./PhotoThumbnail";
 
 const ZAKLADNI_ZALOZKY = [
-  { key: "prace", label: "Práce" },
-  { key: "jizdy", label: "Jízdy" },
+  { key: "prace", label: "Práce a jízdy" },
   { key: "material", label: "Materiál" },
   { key: "dokumenty", label: "Dokumenty" },
   { key: "naklady", label: "Vyhodnocení" },
@@ -73,11 +72,18 @@ export default function OrderDetail({
   );
   const dopravaCelkem = jizdyZakazky.reduce((s, n) => s + (Number(n.castka) || 0), 0);
   const ZALOZKY = [
-    ...ZAKLADNI_ZALOZKY.map((z) => (z.key === "jizdy" && jizdyZakazky.length ? { ...z, label: `Jízdy (${jizdyZakazky.length})` } : z)),
+    ...ZAKLADNI_ZALOZKY,
     ...(jsemSA ? [{ key: "kalkulace", label: "Kalkulace" }] : []),
     ...(jeHlavniZakazka ? [{ key: "podzakazky", label: `Podzakázky${podzakazky.length ? ` (${podzakazky.length})` : ""}` }] : []),
   ];
-  const [tab, setTab] = useState(pocatecniZalozka || "prace");
+  // Jízdy jsou ve stejné záložce jako práce; z kalendáře se rovnou odroluje na jízdy
+  const [tab, setTab] = useState(pocatecniZalozka === "jizdy" ? "prace" : pocatecniZalozka || "prace");
+  const jizdyRef = useRef(null);
+  useEffect(() => {
+    if (pocatecniZalozka === "jizdy" && jizdyRef.current) {
+      setTimeout(() => jizdyRef.current && jizdyRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    }
+  }, [pocatecniZalozka]);
   // Aplikace blokuje rychlé opakované klikání na tlačítka stavu — dokud předchozí
   // požadavek nedoběhne, aplikace neposílá žádný další. Bez tohohle by dvě rychlé
   // kliknutí za sebou mohly poslat dva souběžné požadavky, které by se mohly
@@ -273,65 +279,6 @@ export default function OrderDetail({
       </div>
 
       <div style={{ background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8, padding: 14, marginBottom: 14 }}>
-        {tab === "jizdy" && (
-          <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-              <SectionLabel>Doprava na zakázce</SectionLabel>
-              <div style={{ fontFamily: FONTS.mono, fontSize: 16, fontWeight: 700 }}>
-                {fmtMoney(dopravaCelkem)}
-                <span style={{ fontFamily: FONTS.body, fontWeight: 400, fontSize: 12, color: C.inkSoft }}>
-                  {" "}
-                  · {jizdyZakazky.length} {jizdyZakazky.length === 1 ? "jízda" : jizdyZakazky.length >= 2 && jizdyZakazky.length <= 4 ? "jízdy" : "jízd"}
-                </span>
-              </div>
-            </div>
-            {jizdyZakazky.length === 0 ? (
-              <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 12 }}>Na zakázce zatím není zapsaná žádná jízda.</div>
-            ) : (
-              <div style={{ border: `1px solid ${C.line}`, borderRadius: 8, overflow: "hidden", marginBottom: 12 }}>
-                {jizdyZakazky.map((n, i) => (
-                  <div key={n.id || i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderTop: i ? `1px solid ${C.line}` : "none", fontSize: 13 }}>
-                    <div style={{ fontFamily: FONTS.mono, fontSize: 12, width: 82, flexShrink: 0 }}>{fmtDate(n.datum)}</div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      {n.popis || "Jízda"}
-                      {n.rozpocetId && <div style={{ fontSize: 11, color: C.inkSoft }}>část jízdy rozpočítané mezi víc zakázek</div>}
-                    </div>
-                    <div style={{ fontFamily: FONTS.mono, whiteSpace: "nowrap" }}>{fmtMoney(n.castka)}</div>
-                    {onSmazatNaklad && n.id && (
-                      <button
-                        type="button"
-                        title="Smazat jízdu"
-                        aria-label="Smazat jízdu"
-                        onClick={() => {
-                          if (window.confirm(`Smazat jízdu ${fmtDate(n.datum)} (${fmtMoney(n.castka)}) z této zakázky?`)) onSmazatNaklad(order, n.id);
-                        }}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: C.danger, padding: 4 }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {onZapsatJizdu && (
-                <Button variant="primary" onClick={() => onZapsatJizdu(order)}>
-                  <Truck size={14} /> Zapsat jízdu
-                </Button>
-              )}
-              {jizdyZakazky.length > 0 && onOpenNaklady && (
-                <Button variant="ghost" onClick={onOpenNaklady}>
-                  <Pencil size={14} /> Upravit jízdy a náklady
-                </Button>
-              )}
-            </div>
-            <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 10 }}>
-              Jízdy se počítají do nákladů zakázky (Vyhodnocení) a ukazují se v kalendáři i v měsíčním reportu jízd.
-            </div>
-          </div>
-        )}
-
         {tab === "prace" && (
           <div>
             <SectionLabel>Fond pracovní — plán / skutečnost</SectionLabel>
@@ -449,6 +396,65 @@ export default function OrderDetail({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {tab === "prace" && (
+          <div ref={jizdyRef} style={{ marginTop: 22, paddingTop: 16, borderTop: `2px dashed ${C.line}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+              <SectionLabel>Jízdy — doprava na zakázce</SectionLabel>
+              <div style={{ fontFamily: FONTS.mono, fontSize: 16, fontWeight: 700 }}>
+                {fmtMoney(dopravaCelkem)}
+                <span style={{ fontFamily: FONTS.body, fontWeight: 400, fontSize: 12, color: C.inkSoft }}>
+                  {" "}
+                  · {jizdyZakazky.length} {jizdyZakazky.length === 1 ? "jízda" : jizdyZakazky.length >= 2 && jizdyZakazky.length <= 4 ? "jízdy" : "jízd"}
+                </span>
+              </div>
+            </div>
+            {jizdyZakazky.length === 0 ? (
+              <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 12 }}>Na zakázce zatím není zapsaná žádná jízda.</div>
+            ) : (
+              <div style={{ border: `1px solid ${C.line}`, borderRadius: 8, overflow: "hidden", marginBottom: 12 }}>
+                {jizdyZakazky.map((n, i) => (
+                  <div key={n.id || i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderTop: i ? `1px solid ${C.line}` : "none", fontSize: 13 }}>
+                    <div style={{ fontFamily: FONTS.mono, fontSize: 12, width: 82, flexShrink: 0 }}>{fmtDate(n.datum)}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {n.popis || "Jízda"}
+                      {n.rozpocetId && <div style={{ fontSize: 11, color: C.inkSoft }}>část jízdy rozpočítané mezi víc zakázek</div>}
+                    </div>
+                    <div style={{ fontFamily: FONTS.mono, whiteSpace: "nowrap" }}>{fmtMoney(n.castka)}</div>
+                    {onSmazatNaklad && n.id && (
+                      <button
+                        type="button"
+                        title="Smazat jízdu"
+                        aria-label="Smazat jízdu"
+                        onClick={() => {
+                          if (window.confirm(`Smazat jízdu ${fmtDate(n.datum)} (${fmtMoney(n.castka)}) z této zakázky?`)) onSmazatNaklad(order, n.id);
+                        }}
+                        style={{ background: "none", border: "none", cursor: "pointer", color: C.danger, padding: 4 }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {onZapsatJizdu && (
+                <Button variant="primary" onClick={() => onZapsatJizdu(order)}>
+                  <Truck size={14} /> Zapsat jízdu
+                </Button>
+              )}
+              {jizdyZakazky.length > 0 && onOpenNaklady && (
+                <Button variant="ghost" onClick={onOpenNaklady}>
+                  <Pencil size={14} /> Upravit jízdy a náklady
+                </Button>
+              )}
+            </div>
+            <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 10 }}>
+              Jízdy se počítají do nákladů zakázky (Vyhodnocení) a ukazují se v kalendáři i v měsíčním reportu jízd.
+            </div>
           </div>
         )}
 
