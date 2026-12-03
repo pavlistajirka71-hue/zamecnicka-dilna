@@ -8,14 +8,19 @@ import { Field, TextInput, Button } from "./ui";
 // Nahrazuje starší "Vyfotit účtenku" — místo samostatné galerie účtenek aplikace náklad
 // (s volitelnou přiloženou fotkou) zapíše rovnou do Sledování nákladů dané zakázky.
 // Jde vybrat i víc zakázek najednou — částka se pak rozpočítá poměrově podle jejich ceny.
-export default function ZapsatNakladFlow({ orders, onSubmit, onClose }) {
-  const rozpracovane = useMemo(() => orders.filter((o) => o.stav === "probiha"), [orders]);
+// predvybrane: zakázky rovnou zaškrtnuté (např. "Zapsat jízdu" z detailu zakázky —
+// ta se nabídne i když zakázka není ve stavu Rozpracováno); jizda: rovnou označit jako jízdu.
+export default function ZapsatNakladFlow({ orders, onSubmit, onClose, predvybrane = [], jizda = false }) {
+  const rozpracovane = useMemo(
+    () => orders.filter((o) => o.stav === "probiha" || predvybrane.some((p) => p.id === o.id)),
+    [orders, predvybrane]
+  );
   const [hledat, setHledat] = useState("");
-  const [vybrane, setVybrane] = useState([]);
+  const [vybrane, setVybrane] = useState(() => orders.filter((o) => predvybrane.some((p) => p.id === o.id)));
   const [popis, setPopis] = useState("");
   const [castka, setCastka] = useState("");
   const [datum, setDatum] = useState(todayISO());
-  const [jeJizda, setJeJizda] = useState(false);
+  const [jeJizda, setJeJizda] = useState(!!jizda);
   const [photoBlob, setPhotoBlob] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [processing, setProcessing] = useState(false);

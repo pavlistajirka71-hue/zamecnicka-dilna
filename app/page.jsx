@@ -125,6 +125,9 @@ export default function HomePage() {
   const [showGoogleDrive, setShowGoogleDrive] = useState(false);
   const [fotkaOrder, setFotkaOrder] = useState(null);
   const [nakladyOrder, setNakladyOrder] = useState(null);
+  const [detailZalozka, setDetailZalozka] = useState(null); // záložka, na které se má detail otevřít (např. "jizdy" z kalendáře)
+  const [nakladPreset, setNakladPreset] = useState(null); // { orders, jizda } — "Zapsat jízdu" z detailu zakázky
+  const [jizdyDne, setJizdyDne] = useState(null); // { datum, jizdy } — víc zakázek s jízdou v jednom dni
   const [nakladyNeulozeno, setNakladyNeulozeno] = useState(false);
   const [generatingPdfId, setGeneratingPdfId] = useState(null);
   const [kalkulaceOrder, setKalkulaceOrder] = useState(null);
@@ -1046,6 +1049,29 @@ export default function HomePage() {
     setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
   };
 
+  // Smazání jednoho nákladu (např. jízdy) přímo z detailu zakázky — nad aktuálním stavem z databáze
+  const smazatNaklad = async (order, nakladId) => {
+    const { data, error } = await upravitSeznamZakazky(order.id, "naklady", (akt) => akt.filter((n) => n.id !== nakladId));
+    if (error) {
+      console.error(error);
+      setGlobalError("Smazání se nepovedlo. Zkontroluj připojení a zkus to znovu.");
+      return;
+    }
+    setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
+    setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
+  };
+
+  // Kalendář: klik na jízdu → detail zakázky na záložce Jízdy (víc zakázek v jednom dni → výběr)
+  const otevritJizdyDne = (datum, jizdy) => {
+    const zakazky = [...new Map(jizdy.map((j) => [j.order.id, j.order])).values()];
+    if (zakazky.length === 1) {
+      setDetailZalozka("jizdy");
+      setDetailOrder(orders.find((o) => o.id === zakazky[0].id) || zakazky[0]);
+    } else {
+      setJizdyDne({ datum, jizdy });
+    }
+  };
+
   const saveNaklady = async (radky) => {
     const { data, error } = await upravitSeznamZakazky(nakladyOrder.id, "naklady", (akt) => sloucitZmenySeznamu(nakladyOrder.naklady || [], radky, akt));
     if (error) {
@@ -1397,7 +1423,10 @@ export default function HomePage() {
           <span style={{ fontFamily: FONTS.display, textTransform: "uppercase", fontSize: 12, letterSpacing: "0.03em", textAlign: "center" }}>Zapsat práci</span>
         </button>
         <button
-          onClick={() => setShowReceiptModal(true)}
+          onClick={() => {
+            setNakladPreset(null);
+            setShowReceiptModal(true);
+          }}
           style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "14px 6px", borderRadius: 10, border: `1.5px solid ${C.brass}`, background: C.surface, color: C.brass, cursor: "pointer" }}
         >
           <Camera size={22} />
@@ -1746,7 +1775,11 @@ export default function HomePage() {
         {tab === "kalendar" && (
           <Kalendar
             orders={orders}
-            onOpen={setDetailOrder}
+            onOpen={(o) => {
+              setDetailZalozka(null);
+              setDetailOrder(o);
+            }}
+            onOpenJizdy={otevritJizdyDne}
             onOpenVykaz={(datum) => {
               setVykazInitialDen(datum);
               setTab("vykaz");
@@ -1858,9 +1891,40 @@ export default function HomePage() {
         </Modal>
       )}
 
+      {jizdyDne && (
+        <Modal title={`Jízdy ${fmtDate(jizdyDne.datum)}`} onClose={() => setJizdyDne(null)} width={460} zIndex={65}>
+          {jizdyDne.jizdy.map(({ order, naklad }, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => {
+                setJizdyDne(null);
+                setDetailZalozka("jizdy");
+                setDetailOrder(orders.find((o) => o.id === order.id) || order);
+              }}
+              style={{ display: "flex", width: "100%", alignItems: "center", gap: 10, padding: "10px 4px", border: "none", borderBottom: `1px solid ${C.line}`, background: "none", cursor: "pointer", textAlign: "left", color: C.ink, font: "inherit" }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>{order.zakaznik}</div>
+                <div style={{ fontSize: 12, color: C.inkSoft }}>
+                  <span style={{ fontFamily: FONTS.mono }}>{order.cislo}</span> · {naklad.popis || "Jízda"}
+                </div>
+              </div>
+              <div style={{ fontFamily: FONTS.mono, fontSize: 13 }}>{fmtMoney(naklad.castka)}</div>
+            </button>
+          ))}
+        </Modal>
+      )}
+
       {showReceiptModal && (
-        <Modal title="Zapsat náklady/účtenky" onClose={() => setShowReceiptModal(false)}>
-          <ZapsatNakladFlow orders={orders} onSubmit={zapsatNaklady} onClose={() => setShowReceiptModal(false)} />
+        <Modal title={nakladPreset?.jizda ? "Zapsat jízdu" : "Zapsat náklady/účtenky"} onClose={() => setShowReceiptModal(false)} zIndex={65}>
+          <ZapsatNakladFlow
+            orders={orders}
+            predvybrane={nakladPreset?.orders || []}
+            jizda={!!nakladPreset?.jizda}
+            onSubmit={zapsatNaklady}
+            onClose={() => setShowReceiptModal(false)}
+          />
         </Modal>
       )}
 
@@ -2024,8 +2088,22 @@ export default function HomePage() {
       )}
 
       {detailOrder && (
-        <Modal title={`Zakázka ${detailOrder.cislo}`} onClose={() => setDetailOrder(null)} width={600}>
+        <Modal
+          title={`Zakázka ${detailOrder.cislo}`}
+          onClose={() => {
+            setDetailOrder(null);
+            setDetailZalozka(null);
+          }}
+          width={600}
+        >
           <OrderDetail
+            key={`${detailOrder.id}-${detailZalozka || ""}`}
+            pocatecniZalozka={detailZalozka}
+            onZapsatJizdu={(o) => {
+              setNakladPreset({ orders: [o], jizda: true });
+              setShowReceiptModal(true);
+            }}
+            onSmazatNaklad={smazatNaklad}
             order={detailOrder}
             orders={orders}
             nastaveni={nastaveni}

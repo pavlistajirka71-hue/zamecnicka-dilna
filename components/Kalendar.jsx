@@ -37,7 +37,7 @@ function mesicniMrizka(rok, mesicIndex) {
   return dny;
 }
 
-export default function Kalendar({ orders, onOpen, onOpenVykaz }) {
+export default function Kalendar({ orders, onOpen, onOpenVykaz, onOpenJizdy }) {
   const dnes = todayISO();
   const [rok, setRok] = useState(Number(dnes.slice(0, 4)));
   const [mesicIndex, setMesicIndex] = useState(Number(dnes.slice(5, 7)) - 1);
@@ -207,7 +207,7 @@ export default function Kalendar({ orders, onOpen, onOpenVykaz }) {
                   {jizdy && jizdy.pocet > 0 && (
                     <button
                       type="button"
-                      onClick={() => onOpen && jizdy.jizdy[0] && onOpen(jizdy.jizdy[0].order)}
+                      onClick={() => (onOpenJizdy ? onOpenJizdy(dateStr, jizdy.jizdy) : onOpen && jizdy.jizdy[0] && onOpen(jizdy.jizdy[0].order))}
                       title={`Jízda(y) — ${dateStr} — ${jizdy.castkaCelkem} Kč`}
                       style={{
                         display: "flex",
