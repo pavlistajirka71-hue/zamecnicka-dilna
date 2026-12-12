@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CloudDownload, ChevronDown, ChevronRight, ExternalLink, Check, AlertTriangle, Ban, X } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { C, FONTS, fmtDate, fmtCislo } from "@/lib/theme";
@@ -75,7 +75,17 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
     setStahuji(false);
   };
 
-  const ulozitFakturu = (upravena) => setFaktury((prev) => prev.map((f) => (f.id === upravena.id ? upravena : f)));
+  // Po uložení: když je faktura celá vyřízená (vše zapsané nebo „nepřiřazovat“), zavře
+  // se a ze seznamu „Ke zpracování“ zmizí — seznam tak postupně ubývá.
+  const ulozitFakturu = (upravena, text) => {
+    setFaktury((prev) => prev.map((f) => (f.id === upravena.id ? upravena : f)));
+    if (upravena.stav === "zpracovano") {
+      setOtevrenaId(null);
+      setZprava({ typ: "ok", text: `${text ? text + " " : ""}Faktura ${upravena.cislo} (${upravena.dodavatel}) je vyřízená — najdeš ji ve filtru Zpracované.` });
+      return true;
+    }
+    return false;
+  };
 
   // Otevřená faktura zůstane vidět, i když po zápisu změní stav (ať je vidět výsledek).
   const zobrazene = faktury.filter((f) => filtr === "vse" || f.stav === filtr || f.id === otevrenaId);
@@ -166,7 +176,6 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
 
   const volneIndexy = polozky.map((p, i) => (p.zapsano ? null : i)).filter((i) => i !== null);
   const celaVybrana = volneIndexy.length > 0 && volneIndexy.every((i) => vybrane.has(i));
-  const zmeneno = JSON.stringify(polozky) !== JSON.stringify(faktura.polozky || []);
   const kZapisu = polozkyKZapisu({ polozky });
   const castkaKZapisu = kZapisu.reduce((s, { p }) => s + (Number(p.bezDph) || 0), 0);
   const nerozhodnuto = polozky.filter((p) => !jePolozkaVyresena(p) && !(p.prirazeni?.typ === "zakazky" && p.prirazeni.zakazkaIds?.length)).length;
@@ -179,44 +188,54 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
     });
   const prepnoutCelou = () => setVybrane(celaVybrana ? new Set() : new Set(volneIndexy));
 
-  const upravitVybrane = (fn) => {
-    setPolozky((prev) => prev.map((p, i) => (vybrane.has(i) && !p.zapsano ? { ...p, prirazeni: fn(p.prirazeni || { typ: null, zakazkaIds: [] }) } : p)));
+  // Každá změna přiřazení se hned uloží do databáze (bez zápisu nákladů) — po zavření
+  // okna nic nezmizí a nerozhodnuté položky na fakturu počkají.
+  const zmenitAUlozit = (nove, zrusitVyber = true) => {
+    setPolozky(nove);
+    if (zrusitVyber) setVybrane(new Set());
+    ulozit(false, nove);
   };
+  const upravitVybrane = (fn) =>
+    polozky.map((p, i) => (vybrane.has(i) && !p.zapsano ? { ...p, prirazeni: fn(p.prirazeni || { typ: null, zakazkaIds: [] }) } : p));
   const priradit = (orderId) => {
     if (!orderId) return;
-    upravitVybrane(() => ({ typ: "zakazky", zakazkaIds: [orderId] }));
-    setVybrane(new Set());
+    zmenitAUlozit(upravitVybrane(() => ({ typ: "zakazky", zakazkaIds: [orderId] })));
   };
   const pridatRozdeleni = (orderId) => {
     if (!orderId) return;
-    upravitVybrane((pr) => ({ typ: "zakazky", zakazkaIds: pr.typ === "zakazky" ? Array.from(new Set([...(pr.zakazkaIds || []), orderId])) : [orderId] }));
+    zmenitAUlozit(
+      upravitVybrane((pr) => ({ typ: "zakazky", zakazkaIds: pr.typ === "zakazky" ? Array.from(new Set([...(pr.zakazkaIds || []), orderId])) : [orderId] })),
+      false
+    );
   };
-  const neprirazovat = () => {
-    upravitVybrane(() => ({ typ: "neprirazovat", zakazkaIds: [] }));
-    setVybrane(new Set());
-  };
-  const zrusitPrirazeni = () => {
-    upravitVybrane(() => ({ typ: null, zakazkaIds: [] }));
-    setVybrane(new Set());
-  };
+  // „Nepřiřazovat“ — když tím je faktura celá vyřízená, ze seznamu zmizí.
+  const neprirazovat = () => zmenitAUlozit(upravitVybrane(() => ({ typ: "neprirazovat", zakazkaIds: [] })));
+  const zrusitPrirazeni = () => zmenitAUlozit(upravitVybrane(() => ({ typ: null, zakazkaIds: [] })));
   const odebratZakazku = (i, orderId) =>
-    setPolozky((prev) =>
-      prev.map((p, j) => {
+    zmenitAUlozit(
+      polozky.map((p, j) => {
         if (j !== i) return p;
         const ids = (p.prirazeni?.zakazkaIds || []).filter((id) => id !== orderId);
         return { ...p, prirazeni: ids.length ? { typ: "zakazky", zakazkaIds: ids } : { typ: null, zakazkaIds: [] } };
-      })
+      }),
+      false
     );
 
   // Uloží přiřazení. Před uložením si vždy přečte aktuální stav faktury z databáze —
   // položky, které mezitím někdo jiný zapsal, zůstanou zapsané (nepřepíší se).
-  const ulozit = async (sZapisem) => {
+  // Ukládání jde postupně za sebou — rychlé klikání tak nemůže starší stav uložit přes novější.
+  const frontaUlozeni = useRef(Promise.resolve());
+  const ulozit = (sZapisem, polozkyVstup = polozky) => {
+    frontaUlozeni.current = frontaUlozeni.current.then(() => ulozitTed(sZapisem, polozkyVstup));
+    return frontaUlozeni.current;
+  };
+  const ulozitTed = async (sZapisem, polozkyVstup) => {
     setPracuji(true);
     setHlaska(null);
     try {
       const { data: cerstva, error: chybaCteni } = await supabase.from("faktury_prijate").select("*").eq("id", faktura.id).single();
       if (chybaCteni) throw new Error(chybaCteni.message);
-      const sloucene = (cerstva.polozky || []).map((p, i) => (p.zapsano ? p : { ...p, prirazeni: polozky[i]?.prirazeni || p.prirazeni }));
+      const sloucene = (cerstva.polozky || []).map((p, i) => (p.zapsano ? p : { ...p, prirazeni: polozkyVstup[i]?.prirazeni || p.prirazeni }));
       let vysledne = sloucene;
       let varovani = [];
       let zapsanoCelkem = 0;
@@ -239,11 +258,9 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
             : error.message
         );
       }
-      onUlozeno(ulozena);
-      setHlaska({
-        typ: varovani.length ? "chyba" : "ok",
-        text: [sZapisem ? (zapsanoCelkem ? `Zapsáno do zakázek: ${kc(zapsanoCelkem)}.` : "Nebylo co zapsat.") : "Uloženo.", ...varovani].join(" "),
-      });
+      const text = sZapisem ? (zapsanoCelkem ? `Zapsáno do zakázek: ${kc(zapsanoCelkem)}.` : "Nebylo co zapsat.") : "Uloženo.";
+      const zmizela = onUlozeno(ulozena, sZapisem && zapsanoCelkem ? text : "");
+      if (!zmizela && (sZapisem || varovani.length)) setHlaska({ typ: varovani.length ? "chyba" : "ok", text: [text, ...varovani].join(" ") });
     } catch (e) {
       setHlaska({ typ: "chyba", text: e.message || "Uložení se nepovedlo." });
     }
@@ -412,9 +429,6 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
             <div style={{ fontSize: 12, color: C.inkSoft }}>{nerozhodnuto > 0 ? `Nerozhodnuto: ${nerozhodnuto}` : volneIndexy.length === 0 ? "Vše zapsáno." : ""}</div>
             <div style={{ display: "flex", gap: 8 }}>
-              <Button variant="ghost" type="button" disabled={pracuji || !zmeneno} onClick={() => ulozit(false)}>
-                Uložit
-              </Button>
               <Button variant="primary" type="button" disabled={pracuji || kZapisu.length === 0} onClick={() => ulozit(true)}>
                 {pracuji ? "Ukládám…" : `Zapsat do zakázek${kZapisu.length ? ` (${kc(castkaKZapisu)})` : ""}`}
               </Button>
