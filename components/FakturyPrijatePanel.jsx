@@ -152,10 +152,16 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
     setVybrane(new Set());
   }, [faktura]);
 
+  // Ve výběru zakázek jsou jen rozpracované; hotové a fakturované jdou přidat zaškrtnutím.
+  const [iUzavrene, setIUzavrene] = useState(false);
   const zakazkyRazene = useMemo(
-    () => [...(orders || [])].sort((a, b) => String(b.cislo || "").localeCompare(String(a.cislo || ""), "cs", { numeric: true })),
-    [orders]
+    () =>
+      (orders || [])
+        .filter((o) => o.stav === "probiha" || (iUzavrene && (o.stav === "hotovo" || o.stav === "fakturovano")))
+        .sort((a, b) => String(b.cislo || "").localeCompare(String(a.cislo || ""), "cs", { numeric: true })),
+    [orders, iUzavrene]
   );
+  const popisZakazky = (o) => `${o.cislo} — ${o.zakaznik}${o.stav === "hotovo" ? " (hotovo)" : o.stav === "fakturovano" ? " (fakturováno)" : ""}`;
   const zakazkaPodleId = (id) => (orders || []).find((o) => o.id === id);
 
   const volneIndexy = polozky.map((p, i) => (p.zapsano ? null : i)).filter((i) => i !== null);
@@ -360,11 +366,15 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
           {vybrane.size > 0 && (
             <div style={{ position: "sticky", bottom: 0, background: C.surface, border: `1px solid ${C.ink}`, borderRadius: 8, padding: 10, marginTop: 10 }}>
               <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Vybrané položky ({vybrane.size}):</div>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.inkSoft, marginBottom: 6, cursor: "pointer" }}>
+                <input type="checkbox" checked={iUzavrene} onChange={(e) => setIUzavrene(e.target.checked)} />
+                Nabízet i hotové a fakturované zakázky
+              </label>
               <Select value="" onChange={(e) => priradit(e.target.value)} style={{ fontSize: 14, padding: "8px 10px", marginBottom: 6 }}>
                 <option value="">Přiřadit k zakázce…</option>
                 {zakazkyRazene.map((o) => (
                   <option key={o.id} value={o.id}>
-                    {o.cislo} — {o.zakaznik}
+                    {popisZakazky(o)}
                   </option>
                 ))}
               </Select>
@@ -372,7 +382,7 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
                 <option value="">+ Rozdělit i na další zakázku…</option>
                 {zakazkyRazene.map((o) => (
                   <option key={o.id} value={o.id}>
-                    {o.cislo} — {o.zakaznik}
+                    {popisZakazky(o)}
                   </option>
                 ))}
               </Select>
