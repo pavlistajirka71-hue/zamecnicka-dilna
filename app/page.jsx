@@ -48,6 +48,7 @@ import OrderPicker from "@/components/OrderPicker";
 import WorkLogFlow from "@/components/WorkLogFlow";
 import ZapsatNakladFlow from "@/components/ZapsatNakladFlow";
 import ImportFakturFlow from "@/components/ImportFakturFlow";
+import FakturyPrijatePanel from "@/components/FakturyPrijatePanel";
 import KalkulaceForm from "@/components/KalkulaceForm";
 import Kalendar from "@/components/Kalendar";
 import VykazPrace from "@/components/VykazPrace";
@@ -101,6 +102,7 @@ export default function HomePage() {
   const [showWorkModal, setShowWorkModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [showImportFaktur, setShowImportFaktur] = useState(false);
+  const [fakturyZalozka, setFakturyZalozka] = useState("disk"); // disk | flexi
   const [showDetailPicker, setShowDetailPicker] = useState(false);
   const [showNastaveni, setShowNastaveni] = useState(false);
   const [showMaterialy, setShowMaterialy] = useState(false);
@@ -1338,7 +1340,7 @@ export default function HomePage() {
           <button onClick={() => setShowZaloha(true)} title="Zálohování" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
             <DatabaseBackup size={20} />
           </button>
-          <button onClick={() => setShowImportFaktur(true)} title="Import faktur přijatých (Flexi)" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
+          <button onClick={() => setShowImportFaktur(true)} title="Faktury přijaté" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
             <FileSpreadsheet size={20} />
           </button>
           <button onClick={() => setShowReport(true)} title="Měsíční report (práce, jízdy, účtenky)" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
@@ -1929,8 +1931,39 @@ export default function HomePage() {
       )}
 
       {showImportFaktur && (
-        <Modal title="Import faktur přijatých (Flexi)" onClose={() => setShowImportFaktur(false)} zIndex={60}>
-          <ImportFakturFlow orders={orders} onImportovat={importovatFaktury} onClose={() => setShowImportFaktur(false)} />
+        <Modal title="Faktury přijaté" onClose={() => setShowImportFaktur(false)} zIndex={60} width={640}>
+          <div style={{ display: "flex", gap: 0, marginBottom: 14 }}>
+            {[
+              { key: "disk", label: "Z Disku (Claude)" },
+              { key: "flexi", label: "Import z Flexi" },
+            ].map((z, i) => (
+              <button
+                key={z.key}
+                type="button"
+                onClick={() => setFakturyZalozka(z.key)}
+                style={{
+                  flex: 1,
+                  padding: "8px 10px",
+                  border: `1px solid ${C.line}`,
+                  borderRadius: i === 0 ? "6px 0 0 6px" : "0 6px 6px 0",
+                  background: fakturyZalozka === z.key ? C.ink : C.surface,
+                  color: fakturyZalozka === z.key ? "#fff" : C.ink,
+                  fontFamily: FONTS.display,
+                  textTransform: "uppercase",
+                  fontSize: 12,
+                  letterSpacing: "0.04em",
+                  cursor: "pointer",
+                }}
+              >
+                {z.label}
+              </button>
+            ))}
+          </div>
+          {fakturyZalozka === "disk" ? (
+            <FakturyPrijatePanel orders={orders} onZapsat={importovatFaktury} />
+          ) : (
+            <ImportFakturFlow orders={orders} onImportovat={importovatFaktury} onClose={() => setShowImportFaktur(false)} />
+          )}
         </Modal>
       )}
 

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Cloud, CheckCircle2, LogOut, ArrowRightLeft } from "lucide-react";
+import { Cloud, CheckCircle2, LogOut, ArrowRightLeft, FolderSync } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { C, FONTS } from "@/lib/theme";
 import { Button } from "./ui";
@@ -12,6 +12,9 @@ export default function GoogleDrivePanel({ onClose }) {
   const [error, setError] = useState("");
   const [migrace, setMigrace] = useState(false);
   const [migraceVysledek, setMigraceVysledek] = useState(null);
+  const [uklid, setUklid] = useState(false);
+  const [uklidPlan, setUklidPlan] = useState(null); // náhled (nic se nezměnilo)
+  const [uklidVysledek, setUklidVysledek] = useState(null);
 
   const nacistStav = async () => {
     setLoading(true);
@@ -85,6 +88,34 @@ export default function GoogleDrivePanel({ onClose }) {
     setMigrace(false);
   };
 
+  // Úklid složek zakázek: nejdřív náhled (provest=false), teprve po potvrzení provedení.
+  const spustitUklid = async (provest) => {
+    setUklid(true);
+    setError("");
+    if (!provest) {
+      setUklidPlan(null);
+      setUklidVysledek(null);
+    }
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      const res = await fetch("/api/google-auth/uklid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: token ? `Bearer ${token}` : "" },
+        body: JSON.stringify({ provest }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || "Úklid se nepovedl.");
+      if (provest) {
+        setUklidVysledek(data);
+        setUklidPlan(null);
+      } else setUklidPlan(data);
+    } catch (e) {
+      setError(e.message || "Úklid se nepovedl, zkus to znovu.");
+    }
+    setUklid(false);
+  };
+
   return (
     <div>
       <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 16 }}>
@@ -119,6 +150,49 @@ export default function GoogleDrivePanel({ onClose }) {
                     , chyb: <strong>{migraceVysledek.chyby}</strong>
                     <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 4 }}>{migraceVysledek.chybyDetail.join(" · ")}</div>
                   </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div style={{ borderTop: `1px dashed ${C.line}`, marginTop: 14, paddingTop: 14 }}>
+            <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 8 }}>
+              Sloučí složky, které patří ke stejné zakázce (zdvojené složky nebo složky po přejmenování zákazníka), do jedné. Soubory se jen přesunou — odkazy a fotky v aplikaci fungují dál. Prázdné složky jdou do koše na Disku (30 dní se dají obnovit).
+            </div>
+            <Button variant="ghost" onClick={() => spustitUklid(false)} disabled={uklid}>
+              <FolderSync size={14} /> {uklid && !uklidPlan ? "Zjišťuji…" : "Srovnat složky zakázek"}
+            </Button>
+            {uklidPlan && (
+              <div style={{ fontSize: 13, marginTop: 10, border: `1px solid ${C.line}`, borderRadius: 6, padding: 10 }}>
+                {uklidPlan.skupiny.length === 0 ? (
+                  "Všechno je v pořádku — žádné zdvojené složky."
+                ) : (
+                  <>
+                    <div style={{ marginBottom: 6 }}>Co se udělá:</div>
+                    {uklidPlan.skupiny.map((g) => (
+                      <div key={g.cislo} style={{ fontSize: 12, marginBottom: 3 }}>
+                        <strong>{g.cislo}</strong>: {g.slozek} {g.slozek === 1 ? "složka navíc" : "složky navíc"} ({g.souboru} souborů) → „{g.cil}“
+                      </div>
+                    ))}
+                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                      <Button variant="primary" onClick={() => spustitUklid(true)} disabled={uklid}>
+                        {uklid ? "Slučuji…" : "Sloučit"}
+                      </Button>
+                      <Button variant="ghost" onClick={() => setUklidPlan(null)} disabled={uklid}>
+                        Zrušit
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {uklidVysledek && (
+              <div style={{ fontSize: 13, marginTop: 10, background: "#E6F0E8", border: `1px solid ${C.moss}`, borderRadius: 6, padding: 10 }}>
+                {uklidVysledek.hotovo ? "Hotovo." : "Hotová jen část (Disk odpovídal pomalu) — klikni na „Srovnat složky zakázek“ znovu, pokračuje se, kde to skončilo."}{" "}
+                Sloučeno zakázek: <strong>{uklidVysledek.skupiny.length}</strong>, přesunuto souborů:{" "}
+                <strong>{uklidVysledek.skupiny.reduce((s, g) => s + g.souboru, 0)}</strong>
+                {uklidVysledek.skupiny.some((g) => g.chyby.length) && (
+                  <div style={{ fontSize: 11, color: C.danger, marginTop: 4 }}>{uklidVysledek.skupiny.flatMap((g) => g.chyby).join(" · ")}</div>
                 )}
               </div>
             )}
