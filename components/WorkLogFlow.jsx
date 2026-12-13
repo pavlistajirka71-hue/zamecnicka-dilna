@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Wrench, Truck, Plus } from "lucide-react";
-import { C, FONTS, uid, todayISO, UZAVRENE_STAVY, nabidkaPracovniku, fmtCislo } from "@/lib/theme";
+import { C, FONTS, uid, todayISO, UZAVRENE_STAVY, nabidkaPracovniku, fmtCislo, nextOrderNumber } from "@/lib/theme";
 import { supabase } from "@/lib/supabaseClient";
 import { Field, TextInput, TextArea, AutoCompleteTextArea, TextInputSNabidkou, Button } from "./ui";
 import OrderPicker from "./OrderPicker";
@@ -62,6 +62,8 @@ export default function WorkLogFlow({ orders, nastaveni, uzivatele, onSubmit, on
         const { data, error } = await supabase.rpc("ziskat_dalsi_cislo_zakazky", { p_rok: rok });
         if (error) throw error;
         cislo = `Z-${rok}-${String(data).padStart(4, "0")}`;
+        // Pojistka: číslo, které už má jiná zakázka, se nepoužije.
+        if (orders.some((o) => o.cislo === cislo)) cislo = nextOrderNumber(orders);
       } catch (e) {
         // Záložní řešení offline/při chybě RPC — aplikace radši založí zakázku s
         // provizorním označením, než aby aplikace o odpracovanou práci přišla.

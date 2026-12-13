@@ -93,7 +93,9 @@ export default function OrderForm({ initial, zPoptavky, orders, organizace, odbe
     try {
       const { data, error } = await supabase.rpc("ziskat_dalsi_cislo_zakazky", { p_rok: rok });
       if (error) throw error;
-      return `Z-${rok}-${String(data).padStart(4, "0")}`;
+      const cislo = `Z-${rok}-${String(data).padStart(4, "0")}`;
+      // Pojistka: číslo, které už má jiná zakázka, se nikdy nepoužije (viz supabase/oprava-cislovani.sql).
+      return orders.some((o) => o.cislo === cislo) ? nextOrderNumber(orders) : cislo;
     } catch (e) {
       console.error("Serverové přidělení čísla se nepovedlo, používám záložní výpočet:", e);
       return nextOrderNumber(orders); // záložní řešení (např. offline) — vzácně se může potkat s jiným číslem

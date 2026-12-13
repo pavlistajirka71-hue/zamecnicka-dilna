@@ -62,24 +62,11 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
       }
       await nacist();
       const vadne = data.vadne?.length ? ` Nepřečtené soubory: ${data.vadne.join(", ")}.` : "";
-      // Načtené faktury (PDF/ISDOC i vytěžovací JSON) přesune na Disku do archivu,
-      // ve složce "ke zpracování" zůstane jen to, co v aplikaci ještě není.
-      let archiv = "";
-      try {
-        const resA = await fetch("/api/faktury-prijate/archivovat", { method: "POST", headers: await hlavickyAuth() });
-        const a = await resA.json();
-        if (!resA.ok || a.error) throw new Error(a.error || "neznámá chyba");
-        if (a.presunuto) archiv += ` Do archivu přesunuto ${a.presunuto} ${a.presunuto === 1 ? "soubor" : a.presunuto < 5 ? "soubory" : "souborů"}.`;
-        if (!a.hotovo) archiv += " Zbytek se přesune při příštím načtení z Disku.";
-        if (a.chyby?.length) archiv += ` Některé soubory se přesunout nepovedlo (${a.chyby.length}) — zůstaly ve složce ke zpracování.`;
-      } catch (e) {
-        archiv = ` Přesun do archivu se nepovedl (${e.message}) — soubory zůstaly ve složce ke zpracování, zkusí se to při příštím načtení.`;
-      }
       setZprava({
         typ: "ok",
         text: nove.length
-          ? `Načteno ${nove.length} ${nove.length === 1 ? "nová faktura" : nove.length < 5 ? "nové faktury" : "nových faktur"}.${vadne}${archiv}`
-          : `Žádné nové faktury — všechny už v přehledu jsou.${vadne}${archiv}`,
+          ? `Načteno ${nove.length} ${nove.length === 1 ? "nová faktura" : nove.length < 5 ? "nové faktury" : "nových faktur"}.${vadne}`
+          : `Žádné nové faktury — všechny už v přehledu jsou.${vadne}`,
       });
       setFiltr("ke_zpracovani");
     } catch (e) {
@@ -186,6 +173,12 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
   );
   const popisZakazky = (o) => `${o.cislo} — ${o.zakaznik}${o.stav === "hotovo" ? " (hotovo)" : o.stav === "fakturovano" ? " (fakturováno)" : ""}`;
   const zakazkaPodleId = (id) => (orders || []).find((o) => o.id === id);
+  // Položka je „zapsaná“, ale žádný z jejích nákladů už v zakázkách není (někdo ho
+  // smazal, nebo byla smazaná celá zakázka) — jde ji uvolnit a přiřadit znovu.
+  const vsechnyNakladIds = useMemo(() => new Set((orders || []).flatMap((o) => (o.naklady || []).map((n) => n.id))), [orders]);
+  const jeNakladSmazany = (p) => !!p.zapsano && Array.isArray(p.zapsano.nakladIds) && p.zapsano.nakladIds.length > 0 && !p.zapsano.nakladIds.some((id) => vsechnyNakladIds.has(id));
+  const uvolnitPolozku = (i) =>
+    zmenitAUlozit(polozky.map((p, j) => (j === i ? { ...p, zapsano: null, prirazeni: { typ: null, zakazkaIds: [] }, uvolnit: true } : p)), false);
 
   const volneIndexy = polozky.map((p, i) => (p.zapsano ? null : i)).filter((i) => i !== null);
   const celaVybrana = volneIndexy.length > 0 && volneIndexy.every((i) => vybrane.has(i));
@@ -248,7 +241,12 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
     try {
       const { data: cerstva, error: chybaCteni } = await supabase.from("faktury_prijate").select("*").eq("id", faktura.id).single();
       if (chybaCteni) throw new Error(chybaCteni.message);
-      const sloucene = (cerstva.polozky || []).map((p, i) => (p.zapsano ? p : { ...p, prirazeni: polozkyVstup[i]?.prirazeni || p.prirazeni }));
+      const sloucene = (cerstva.polozky || []).map((p, i) => {
+        const vstup = polozkyVstup[i];
+        // Uvolnění položky, jejíž náklad byl v zakázce smazán (jen když opravdu nikde není).
+        if (vstup?.uvolnit && p.zapsano && jeNakladSmazany(p)) return { ...p, zapsano: null, prirazeni: { typ: null, zakazkaIds: [] } };
+        return p.zapsano ? p : { ...p, prirazeni: vstup?.prirazeni || p.prirazeni };
+      });
       let vysledne = sloucene;
       let varovani = [];
       let zapsanoCelkem = 0;
@@ -351,7 +349,21 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
                     </div>
                   )}
                   <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: 12 }}>
-                    {p.zapsano ? (
+                    {p.zapsano && jeNakladSmazany(p) ? (
+                      <span style={{ color: C.danger }}>
+                        <AlertTriangle size={12} style={{ verticalAlign: "middle" }} /> náklad byl v zakázce smazán{" "}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            uvolnitPolozku(i);
+                          }}
+                          style={{ marginLeft: 4, border: `1px solid ${C.line}`, borderRadius: 12, padding: "1px 8px", background: C.surface, cursor: "pointer", fontSize: 12 }}
+                        >
+                          Uvolnit k novému přiřazení
+                        </button>
+                      </span>
+                    ) : p.zapsano ? (
                       <span style={{ color: C.moss }}>
                         <Check size={12} style={{ verticalAlign: "middle" }} /> zapsáno do{" "}
                         {(p.zapsano.zakazky || []).map((id) => zakazkaPodleId(id)?.cislo || "?").join(", ")}

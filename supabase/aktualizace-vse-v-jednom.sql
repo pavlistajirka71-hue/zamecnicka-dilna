@@ -155,3 +155,48 @@ alter table faktury_prijate enable row level security;
 drop policy if exists "authenticated all faktury_prijate" on faktury_prijate;
 create policy "authenticated all faktury_prijate" on faktury_prijate
   for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+
+-- ---- Oprava číslování (viz i supabase/oprava-cislovani.sql) ----
+create or replace function ziskat_dalsi_cislo_zakazky(p_rok int)
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  max_existujici int;
+  vysledek int;
+begin
+  select coalesce(max((regexp_match(cislo, '^Z-' || p_rok || '-(\d+)$'))[1]::int), 0)
+    into max_existujici
+    from orders
+   where cislo like 'Z-' || p_rok || '-%';
+  insert into cislo_pocitadlo (rok, posledni_cislo)
+  values (p_rok, max_existujici + 1)
+  on conflict (rok) do update set posledni_cislo = greatest(cislo_pocitadlo.posledni_cislo, max_existujici) + 1
+  returning posledni_cislo into vysledek;
+  return vysledek;
+end;
+$$;
+
+create or replace function ziskat_dalsi_cislo_poptavky(p_rok int)
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  max_existujici int;
+  vysledek int;
+begin
+  select coalesce(max((regexp_match(cislo, '^P-' || p_rok || '-(\d+)$'))[1]::int), 0)
+    into max_existujici
+    from poptavky
+   where cislo like 'P-' || p_rok || '-%';
+  insert into poptavky_pocitadlo (rok, posledni_cislo)
+  values (p_rok, max_existujici + 1)
+  on conflict (rok) do update set posledni_cislo = greatest(poptavky_pocitadlo.posledni_cislo, max_existujici) + 1
+  returning posledni_cislo into vysledek;
+  return vysledek;
+end;
+$$;
