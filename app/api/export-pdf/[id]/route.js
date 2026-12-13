@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { generovatPdfZakazky } from "@/lib/orderPdf";
-import { nahratFotkuNaServeru } from "@/lib/photoUpload";
+import { nahratFotkuNaServeru, jeGoogleDriveNastaveny } from "@/lib/photoUpload";
+import { idSouboruZDriveUrl, prepsatSouborNaDrive } from "@/lib/googleDrive";
 import { uid, todayISO, nazevSlozkyZakazky } from "@/lib/theme";
 
 export async function POST(request, { params }) {
@@ -27,10 +28,27 @@ export async function POST(request, { params }) {
 
   try {
     const pdfBuffer = await generovatPdfZakazky(order, nastaveni, supabaseAdmin);
-    const filename = `archiv-${order.cislo}-${Date.now()}.pdf`;
-    const url = await nahratFotkuNaServeru(pdfBuffer, filename, "application/pdf", "archivy", nazevSlozkyZakazky(order));
+    const filename = `archiv-${order.cislo}.pdf`;
+    const archivy = order.archivy || [];
 
-    const noveArchivy = [{ id: uid(), datum: todayISO(), url }, ...(order.archivy || [])];
+    // Zakázka má jeden archivní PDF, který se při každém dalším vygenerování AKTUALIZUJE
+    // (přepíše se obsah téhož souboru na Disku — stejný odkaz, starší verze zůstanou
+    // v historii verzí souboru na Disku). Nový soubor vznikne jen poprvé, nebo když
+    // původní soubor na Disku už není (smazaný, Disk odpojený…). Starší archivy z doby
+    // před touto úpravou zůstávají v seznamu beze změny.
+    let noveArchivy = null;
+    const posledniNaDrive = archivy.find((a) => idSouboruZDriveUrl(a.url));
+    if (posledniNaDrive && (await jeGoogleDriveNastaveny())) {
+      const prepsano = await prepsatSouborNaDrive(idSouboruZDriveUrl(posledniNaDrive.url), pdfBuffer, "application/pdf", filename);
+      if (prepsano) {
+        const aktualizovany = { ...posledniNaDrive, datum: todayISO(), aktualizovano: new Date().toISOString() };
+        noveArchivy = [aktualizovany, ...archivy.filter((a) => a.id !== posledniNaDrive.id)];
+      }
+    }
+    if (!noveArchivy) {
+      const url = await nahratFotkuNaServeru(pdfBuffer, filename, "application/pdf", "archivy", nazevSlozkyZakazky(order));
+      noveArchivy = [{ id: uid(), datum: todayISO(), url }, ...archivy];
+    }
     const { data: updated, error: updateError } = await supabaseAdmin
       .from("orders")
       .update({ archivy: noveArchivy })
