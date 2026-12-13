@@ -62,11 +62,24 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
       }
       await nacist();
       const vadne = data.vadne?.length ? ` Nepřečtené soubory: ${data.vadne.join(", ")}.` : "";
+      // Načtené faktury (PDF/ISDOC i vytěžovací JSON) přesune na Disku do archivu,
+      // ve složce "ke zpracování" zůstane jen to, co v aplikaci ještě není.
+      let archiv = "";
+      try {
+        const resA = await fetch("/api/faktury-prijate/archivovat", { method: "POST", headers: await hlavickyAuth() });
+        const a = await resA.json();
+        if (!resA.ok || a.error) throw new Error(a.error || "neznámá chyba");
+        if (a.presunuto) archiv += ` Do archivu přesunuto ${a.presunuto} ${a.presunuto === 1 ? "soubor" : a.presunuto < 5 ? "soubory" : "souborů"}.`;
+        if (!a.hotovo) archiv += " Zbytek se přesune při příštím načtení z Disku.";
+        if (a.chyby?.length) archiv += ` Některé soubory se přesunout nepovedlo (${a.chyby.length}) — zůstaly ve složce ke zpracování.`;
+      } catch (e) {
+        archiv = ` Přesun do archivu se nepovedl (${e.message}) — soubory zůstaly ve složce ke zpracování, zkusí se to při příštím načtení.`;
+      }
       setZprava({
         typ: "ok",
         text: nove.length
-          ? `Načteno ${nove.length} ${nove.length === 1 ? "nová faktura" : nove.length < 5 ? "nové faktury" : "nových faktur"}.${vadne}`
-          : `Žádné nové faktury — všechny už v přehledu jsou.${vadne}`,
+          ? `Načteno ${nove.length} ${nove.length === 1 ? "nová faktura" : nove.length < 5 ? "nové faktury" : "nových faktur"}.${vadne}${archiv}`
+          : `Žádné nové faktury — všechny už v přehledu jsou.${vadne}${archiv}`,
       });
       setFiltr("ke_zpracovani");
     } catch (e) {
