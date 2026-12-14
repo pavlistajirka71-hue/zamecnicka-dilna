@@ -14,6 +14,25 @@ async function hlavickyAuth() {
   return { Authorization: token ? `Bearer ${token}` : "" };
 }
 
+// Přesune soubory na Disku do podsložky „Zpracované“ (nic nemaže). Vrací seznam ID, které
+// jsou hotové, nebo null při chybě (zkusí se příště znovu).
+async function presunoutNaDiskuDoZpracovanych(fileIds) {
+  if (!fileIds.length) return [];
+  try {
+    const res = await fetch("/api/faktury-prijate/zpracovane", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await hlavickyAuth()) },
+      body: JSON.stringify({ fileIds }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || "Přesun se nepovedl.");
+    return data.hotovo || [];
+  } catch (e) {
+    console.error("Přesun souborů faktur do Zpracované:", e);
+    return null;
+  }
+}
+
 // Faktury přijaté vytěžené Claudem z Google Disku. U každé faktury jde zaškrtnout
 // celou fakturu nebo jednotlivé položky a zaškrtnuté poslat na zakázku, rozdělit
 // mezi víc zakázek, nebo označit "Nepřiřazovat" (režie, sklad…). Náklady do zakázek
@@ -38,10 +57,27 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
       setFaktury(data || []);
     }
     setNacitani(false);
+    return error ? [] : data || [];
+  };
+
+  // Soubory vyřízených faktur přesune na Disku do „Zpracované“ a u faktury si to poznamená
+  // (soubory[].presunuto), aby se to nedělalo znovu. Běží na pozadí, chyba nic neblokuje.
+  const uklidit = async (seznam) => {
+    const kUklidu = (seznam || []).filter((f) => f.stav === "zpracovano" && (f.soubory || []).some((s) => !s.presunuto));
+    if (!kUklidu.length) return;
+    const hotovo = await presunoutNaDiskuDoZpracovanych(kUklidu.flatMap((f) => f.soubory.filter((s) => !s.presunuto).map((s) => s.driveId)));
+    if (!hotovo) return;
+    const hotoveSet = new Set(hotovo);
+    for (const f of kUklidu) {
+      const soubory = f.soubory.map((s) => (hotoveSet.has(s.driveId) ? { ...s, presunuto: true } : s));
+      if (JSON.stringify(soubory) === JSON.stringify(f.soubory)) continue;
+      const { data } = await supabase.from("faktury_prijate").update({ soubory }).eq("id", f.id).select().single();
+      if (data) setFaktury((prev) => prev.map((x) => (x.id === data.id ? data : x)));
+    }
   };
 
   useEffect(() => {
-    nacist();
+    nacist().then((seznam) => uklidit(seznam));
   }, []);
 
   const nacistZDisku = async () => {
@@ -61,6 +97,8 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
         if (error) throw new Error(error.message);
       }
       await nacist();
+      // Načtené soubory s vytěženými daty už nejsou potřeba ve frontě — přesunou se do „Zpracované“.
+      presunoutNaDiskuDoZpracovanych(data.jsonSoubory || []);
       const vadne = data.vadne?.length ? ` Nepřečtené soubory: ${data.vadne.join(", ")}.` : "";
       setZprava({
         typ: "ok",
@@ -81,6 +119,7 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
     setFaktury((prev) => prev.map((f) => (f.id === upravena.id ? upravena : f)));
     if (upravena.stav === "zpracovano") {
       setOtevrenaId(null);
+      uklidit([upravena]);
       setZprava({ typ: "ok", text: `${text ? text + " " : ""}Faktura ${upravena.cislo} (${upravena.dodavatel}) je vyřízená — najdeš ji ve filtru Zpracované.` });
       return true;
     }

@@ -18,12 +18,16 @@ export async function GET(request) {
     const { slozkaNalezena, soubory } = await nacistVytezeneFaktury();
     const faktury = [];
     const vadne = [];
+    const jsonSoubory = []; // soubory s daty, které šly přečíst — po uložení se přesunou do „Zpracované“
     soubory.forEach((s) => {
       const seznam = s.obsah && Array.isArray(s.obsah.faktury) ? s.obsah.faktury : null;
       if (!seznam) vadne.push(s.nazev);
-      else seznam.forEach((f) => faktury.push({ ...f, _zdroj: s.nazev }));
+      else {
+        seznam.forEach((f) => faktury.push({ ...f, _zdroj: s.nazev }));
+        jsonSoubory.push(s.driveId);
+      }
     });
-    return NextResponse.json({ slozkaNalezena, faktury, vadne });
+    return NextResponse.json({ slozkaNalezena, faktury, vadne, jsonSoubory });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: err.message || "Načtení z Disku se nepovedlo." }, { status: 500 });
