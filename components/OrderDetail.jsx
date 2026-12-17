@@ -14,7 +14,7 @@ import {
   DPH_SAZBA,
   fmtMoney,
   fmtDate,
-  isOverdue, fmtCislo, seznamMaterialuKObjednani } from "@/lib/theme";
+  isOverdue, fmtCislo, seznamMaterialuKObjednani, fmtDatumCas, kdoZapsal } from "@/lib/theme";
 import MaterialChecklist from "./MaterialChecklist";
 import { Button, SectionLabel, StampBadge, Modal, Field, TextInput, AutoCompleteTextInput, TextInputSNabidkou, Select, iconBtnStyle } from "./ui";
 import ReceiptThumbnail from "./ReceiptThumbnail";
@@ -358,7 +358,7 @@ export default function OrderDetail({
                               if (!(Number(praceForm.hodiny) > 0 && Number(praceForm.hodiny) <= 24)) return;
                               onEditPrace(
                                 order,
-                                order.prace.map((x) => (x.id === p.id ? { ...x, ...praceForm, hodiny: Number(praceForm.hodiny) } : x))
+                                order.prace.map((x) => (x.id === p.id ? { ...x, ...praceForm, hodiny: Number(praceForm.hodiny), upraveno: new Date().toISOString() } : x))
                               );
                               setEditujiciPrace(null);
                             }}
@@ -380,6 +380,13 @@ export default function OrderDetail({
                         <span style={{ fontFamily: FONTS.mono }}>{fmtCislo(p.hodiny)} h</span>
                         {p.pracovnik && <span> · {p.pracovnik}</span>}
                         {p.popis && <div style={{ color: C.inkSoft }}>{p.popis}</div>}
+                        {(p.zapsano || p.upraveno) && (
+                          <div style={{ color: C.inkSoft, fontSize: 11, marginTop: 2 }}>
+                            {p.zapsano && <>zapsáno {fmtDatumCas(p.zapsano)}{p.zapsal ? ` (${kdoZapsal(p.zapsal)})` : ""}</>}
+                            {p.zapsano && p.upraveno && " · "}
+                            {p.upraveno && <>opraveno {fmtDatumCas(p.upraveno)}</>}
+                          </div>
+                        )}
                       </div>
                       <button
                         onClick={() => {

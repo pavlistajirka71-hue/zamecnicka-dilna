@@ -934,7 +934,9 @@ export default function HomePage() {
   };
 
   const addWorkEntry = async (order, entry) => {
-    const { data, error } = await upravitSeznamZakazky(order.id, "prace", (akt) => [entry, ...akt]);
+    // Kdy a kdo záznam zapsal — čas uložení, ne datum odvedené práce (to je entry.datum).
+    const zaznam = { ...entry, zapsano: entry.zapsano || new Date().toISOString(), zapsal: entry.zapsal || session?.user?.email || null };
+    const { data, error } = await upravitSeznamZakazky(order.id, "prace", (akt) => [zaznam, ...akt]);
     if (error) {
       console.error(error);
       setGlobalError("Záznam práce se nepovedlo uložit. Zkontroluj připojení a zkus to znovu.");

@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { C, FONTS, todayISO, fmtDate, vsechnyZaznamyPrace, soucetHodinPodleTypu, seskupitPraciPodleZakazky, tydenniDny, fmtCislo } from "@/lib/theme";
+import { C, FONTS, todayISO, fmtDate, vsechnyZaznamyPrace, soucetHodinPodleTypu, seskupitPraciPodleZakazky, tydenniDny, fmtCislo, fmtDatumCas, kdoZapsal } from "@/lib/theme";
 import { Button } from "./ui";
 
 const NAZVY_MESICU = ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"];
@@ -246,6 +246,12 @@ export default function VykazPrace({ orders, onOpenOrder, initialDen }) {
                         </span>
                         {entry.popis && <div style={{ color: C.inkSoft, marginTop: 1 }}>{entry.popis}</div>}
                         {entry.pracovnik && <div style={{ color: C.inkSoft, fontSize: 11 }}>{entry.pracovnik}</div>}
+                        {entry.zapsano && (
+                          <div style={{ color: C.inkSoft, fontSize: 11 }}>
+                            zapsáno {fmtDatumCas(entry.zapsano)}
+                            {entry.zapsal ? ` (${kdoZapsal(entry.zapsal)})` : ""}
+                          </div>
+                        )}
                       </div>
                       <span style={{ fontFamily: FONTS.mono, fontWeight: 600, flexShrink: 0, paddingLeft: 8 }}>{fmtCislo(entry.hodiny)} h</span>
                     </div>
