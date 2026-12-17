@@ -41,7 +41,7 @@ import {
   fmtDate,
   fmtMoney,
   todayISO,
-  uid, fmtCislo, stavObjednaniMaterialu } from "@/lib/theme";
+  uid, fmtCislo, stavObjednaniMaterialu, computeNakladyZakazky } from "@/lib/theme";
 import { Button, TextInput, Select, Modal, StampBadge } from "@/components/ui";
 import OrderForm from "@/components/OrderForm";
 import OrderPicker from "@/components/OrderPicker";
@@ -1280,6 +1280,20 @@ export default function HomePage() {
       });
   }, [orders]);
 
+  // Hotové a vyfakturované zakázky s vyhodnocením (náklady, zisk, marže) — nejnovější
+  // podle čísla zakázky nahoře. Počítá se živě stejně jako v detailu zakázky.
+  const vyhodnoceniUzavrenych = useMemo(() => {
+    const radky = orders
+      .filter((o) => o.stav === "hotovo" || o.stav === "fakturovano")
+      .sort((a, b) => String(b.cislo || "").localeCompare(String(a.cislo || ""), "cs", { numeric: true }))
+      .map((o) => ({ order: o, v: computeNakladyZakazky(o, nastaveni) }));
+    const prijem = radky.reduce((s, r) => s + r.v.prijem, 0);
+    const naklady = radky.reduce((s, r) => s + Math.round(r.v.nakladyCelkem), 0);
+    const zisk = radky.reduce((s, r) => s + r.v.zisk, 0);
+    return { radky, souhrn: { prijem, naklady, zisk, marzePct: prijem > 0 ? (zisk / prijem) * 100 : 0 } };
+  }, [orders, nastaveni]);
+  const [vsechnyUzavrene, setVsechnyUzavrene] = useState(false);
+
   const stats = useMemo(() => {
     const currentYear = new Date().getFullYear();
     const counts = {};
@@ -1610,6 +1624,54 @@ export default function HomePage() {
                 </div>
               )}
             </div>
+
+            {mojeRole === "sa" && vyhodnoceniUzavrenych.radky.length > 0 && (
+              <div style={{ marginBottom: 24 }}>
+                <div style={{ fontFamily: FONTS.display, letterSpacing: "0.12em", textTransform: "uppercase", fontSize: 12, color: C.inkSoft, marginBottom: 8 }}>
+                  Hotové a vyfakturované — vyhodnocení
+                </div>
+                <div style={{ background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8, overflow: "hidden" }}>
+                  {(vsechnyUzavrene ? vyhodnoceniUzavrenych.radky : vyhodnoceniUzavrenych.radky.slice(0, 10)).map(({ order: o, v }, i) => (
+                    <div
+                      key={o.id}
+                      onClick={() => setDetailOrder(o)}
+                      style={{ padding: "12px 16px", borderTop: i > 0 ? `1px solid ${C.line}` : "none", cursor: "pointer", borderLeft: `3px solid ${C.line}` }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                        <span style={{ fontFamily: FONTS.mono, fontSize: 12, color: C.inkSoft }}>{o.cislo}</span>
+                        <StampBadge status={o.stav} small />
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 6 }}>
+                        <div style={{ fontWeight: 600, fontSize: 15 }}>{o.zakaznik}</div>
+                        <div style={{ fontFamily: FONTS.mono, fontSize: 16, fontWeight: 600, whiteSpace: "nowrap" }}>{fmtMoney(v.prijem)}</div>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: "4px 14px", fontSize: 12, fontFamily: FONTS.mono, color: C.inkSoft }}>
+                        <span>náklady {fmtMoney(Math.round(v.nakladyCelkem))}</span>
+                        <span style={{ color: v.zisk >= 0 ? C.ink : C.danger, fontWeight: 600 }}>zisk {fmtMoney(v.zisk)}</span>
+                        <span style={{ color: v.zisk >= 0 ? C.ink : C.danger, fontWeight: 600 }}>marže {fmtCislo(v.marzePct, 1, 1)} %</span>
+                      </div>
+                    </div>
+                  ))}
+                  <div style={{ padding: "10px 16px", borderTop: `2px solid ${C.line}`, background: C.paper, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "4px 14px", fontSize: 12, fontFamily: FONTS.mono }}>
+                    <span style={{ fontFamily: FONTS.display, textTransform: "uppercase", letterSpacing: "0.05em", color: C.inkSoft }}>
+                      Celkem ({vyhodnoceniUzavrenych.radky.length})
+                    </span>
+                    <span>
+                      příjem {fmtMoney(vyhodnoceniUzavrenych.souhrn.prijem)} · náklady {fmtMoney(vyhodnoceniUzavrenych.souhrn.naklady)} ·{" "}
+                      <b>zisk {fmtMoney(vyhodnoceniUzavrenych.souhrn.zisk)} · marže {fmtCislo(vyhodnoceniUzavrenych.souhrn.marzePct, 1, 1)} %</b>
+                    </span>
+                  </div>
+                </div>
+                {vyhodnoceniUzavrenych.radky.length > 10 && (
+                  <button
+                    onClick={() => setVsechnyUzavrene((x) => !x)}
+                    style={{ background: "none", border: "none", color: C.inkSoft, cursor: "pointer", fontSize: 12, marginTop: 6, textDecoration: "underline" }}
+                  >
+                    {vsechnyUzavrene ? "Zobrazit jen posledních 10" : `Zobrazit všech ${vyhodnoceniUzavrenych.radky.length}`}
+                  </button>
+                )}
+              </div>
+            )}
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 20 }}>
               {STATUSES.map((s) => (
