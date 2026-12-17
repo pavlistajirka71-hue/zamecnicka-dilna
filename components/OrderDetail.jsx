@@ -453,7 +453,7 @@ export default function OrderDetail({
                   <Truck size={14} /> Zapsat jízdu
                 </Button>
               )}
-              {jizdyZakazky.length > 0 && onOpenNaklady && (
+              {jsemSA && jizdyZakazky.length > 0 && onOpenNaklady && (
                 <Button variant="ghost" onClick={onOpenNaklady}>
                   <Pencil size={14} /> Upravit jízdy a náklady
                 </Button>
@@ -631,9 +631,11 @@ export default function OrderDetail({
                 </span>
               </div>
             </div>
-            <Button variant="ghost" onClick={onOpenNaklady}>
-              <Wallet size={14} /> {order.naklady && order.naklady.length > 0 ? "Upravit náklady" : "Sledovat náklady"}
-            </Button>
+            {jsemSA && onOpenNaklady && (
+              <Button variant="ghost" onClick={onOpenNaklady}>
+                <Wallet size={14} /> {order.naklady && order.naklady.length > 0 ? "Upravit náklady" : "Sledovat náklady"}
+              </Button>
+            )}
           </div>
         )}
 

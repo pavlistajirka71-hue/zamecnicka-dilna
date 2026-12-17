@@ -2260,10 +2260,15 @@ export default function HomePage() {
             onOpenPoptavka={() => setPoptavkaOrder(detailOrder)}
             onOpenProtokol={() => setProtokolOrder(detailOrder)}
             onOpenFotka={() => setFotkaOrder(detailOrder)}
-            onOpenNaklady={() => {
-              setNakladyNeulozeno(false);
-              setNakladyOrder(detailOrder);
-            }}
+            // Úprava nákladů (a jízd) zakázky jen pro Správce — ostatním se tlačítka vůbec neukážou.
+            onOpenNaklady={
+              mojeRole === "sa"
+                ? () => {
+                    setNakladyNeulozeno(false);
+                    setNakladyOrder(detailOrder);
+                  }
+                : undefined
+            }
             onEditPrace={editPrace}
             onGeneratePdf={() => generatePdf(detailOrder)}
             generatingPdf={generatingPdfId === detailOrder?.id}
