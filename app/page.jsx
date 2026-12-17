@@ -944,6 +944,7 @@ export default function HomePage() {
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
     if (detailOrder && detailOrder.id === data.id) setDetailOrder(data);
+    aktualizovatArchivPdf([data]);
     setShowWorkModal(false);
   };
 
@@ -958,6 +959,7 @@ export default function HomePage() {
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
     if (detailOrder && detailOrder.id === data.id) setDetailOrder(data);
+    aktualizovatArchivPdf([data]);
   };
 
   // rozpocet = [{ order, naklad: {id, popis, castka, fotoPath} }, ...] — jeden náklad
@@ -984,6 +986,7 @@ export default function HomePage() {
         const nalezeny = vysledky.find((v) => v.data.id === cur.id);
         return nalezeny ? nalezeny.data : cur;
       });
+      aktualizovatArchivPdf(vysledky.map((v) => v.data));
       setShowReceiptModal(false);
     } catch (error) {
       console.error(error);
@@ -1019,6 +1022,7 @@ export default function HomePage() {
         const nalezeny = vysledky.find((v) => v.data.id === cur.id);
         return nalezeny ? nalezeny.data : cur;
       });
+      aktualizovatArchivPdf(vysledky.map((v) => v.data));
     } catch (error) {
       console.error(error);
       setGlobalError("Import faktur se nepovedl. Zkontroluj připojení a zkus to znovu.");
@@ -1063,6 +1067,7 @@ export default function HomePage() {
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
     setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
+    aktualizovatArchivPdf([data]);
   };
 
   // Kalendář: klik na jízdu → detail zakázky na záložce Jízdy (víc zakázek v jednom dni → výběr)
@@ -1085,12 +1090,24 @@ export default function HomePage() {
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
     if (detailOrder && detailOrder.id === data.id) setDetailOrder(data);
+    aktualizovatArchivPdf([data]);
     setNakladyOrder(null);
   };
 
-  const generatePdf = async (order) => {
+  // Když se změní náklady nebo práce u zakázky, která už je Hotová / Fakturovaná,
+  // přegeneruje se archivní PDF (přepíše se tentýž soubor na Disku), ať v něm sedí
+  // aktuální náklady, zisk a marže. Vyhodnocení v aplikaci se počítá živě samo.
+  const aktualizovatArchivPdf = (zakazky) => {
+    const jedinecne = new Map();
+    (zakazky || []).forEach((o) => o && o.id && jedinecne.set(o.id, o));
+    jedinecne.forEach((o) => {
+      if (["hotovo", "fakturovano"].includes(o.stav)) generatePdf(o, { poZmene: true }).catch(() => {});
+    });
+  };
+
+  const generatePdf = async (order, { poZmene = false } = {}) => {
     setGeneratingPdfId(order.id);
-    setGlobalError("");
+    if (!poZmene) setGlobalError("");
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token;
@@ -1104,7 +1121,11 @@ export default function HomePage() {
       if (detailOrder && detailOrder.id === data.order.id) setDetailOrder(data.order);
     } catch (err) {
       console.error(err);
-      setGlobalError("Vygenerování PDF se nepovedlo. Zkontroluj připojení a zkus to znovu.");
+      setGlobalError(
+        poZmene
+          ? `Změna je uložená, ale archivní PDF zakázky ${order.cislo || ""} se nepovedlo aktualizovat — v detailu zakázky ho můžeš vygenerovat ručně.`
+          : "Vygenerování PDF se nepovedlo. Zkontroluj připojení a zkus to znovu."
+      );
     }
     setGeneratingPdfId(null);
   };
