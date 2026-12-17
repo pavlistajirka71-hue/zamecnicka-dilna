@@ -748,6 +748,9 @@ export default function HomePage() {
     const CIL_STAVY_PRO_PDF = ["hotovo", "fakturovano"];
     if (CIL_STAVY_PRO_PDF.includes(data.stav) && predchoziZakazka?.stav !== data.stav) {
       generatePdf(data).catch(() => {});
+    } else if (CIL_STAVY_PRO_PDF.includes(data.stav) && predchoziZakazka) {
+      // Úprava už uzavřené zakázky (např. ručně změněná cena) → archivní PDF se aktualizuje.
+      generatePdf(data, { poZmene: true }).catch(() => {});
     }
 
     return data;
