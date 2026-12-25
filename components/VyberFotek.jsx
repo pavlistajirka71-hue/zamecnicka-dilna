@@ -25,7 +25,7 @@ export default function VyberFotek({ onVybrano, disabled }) {
         bloby.push(await resizeImageFile(soubor, 1600, 0.72));
       } catch (err) {
         console.error(err);
-        setChyba("Některou fotku se nepodařilo zpracovat (podporované jsou běžné obrázky JPG/PNG).");
+        setChyba("Některou fotku se nepodařilo zpracovat (podporované jsou JPG, PNG a HEIC z iPhonu).");
       }
     }
     setZpracovavam(false);

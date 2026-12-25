@@ -375,6 +375,7 @@ a přečte je sama — **zdarma, bez cizích služeb**, všechno běží v prohl
 - **ISDOC** (samostatný soubor nebo vložený v PDF z Pohody apod.) — přesná data včetně položek,
 - **PDF z e-mailu** — text z PDF, dodavatel, IČO, čísla, data, DPH, součty a položky,
 - **skeny a fotky účtenek** — rozpoznání textu (Tesseract, čeština); fotka vzhůru nohama se sama otočí.
+  Fotky z iPhonu ve formátu **HEIC** se převedou samy (`lib/heic.js`), stejně tak při nahrávání fotek v aplikaci.
 
 Každý doklad se pak zkontroluje a případně opraví (součet položek musí sedět s celkem bez DPH),
 a uloží se do přehledu stejně jako „Načíst z Disku“. Název dodavatele se ověří v ARES podle IČO.
@@ -382,7 +383,7 @@ Doklad ve složce zakázky (`Z-2026-0012 – …`) nebo s číslem zakázky na f
 na tu zakázku. PDF a ISDOC jedné faktury se spojí. Dodací listy apod. jde tlačítkem
 „Není faktura → Zpracované“ jen přesunout (nic se nemaže).
 
-Knihovny pro čtení PDF a rozpoznávání textu (~16 MB) se při instalaci zkopírují z `node_modules`
+Knihovny pro čtení PDF a rozpoznávání textu (~18 MB) se při instalaci zkopírují z `node_modules`
 do `public/vytezovani` (skript `scripts/pripravit-vytezovani.mjs`, spouští se sám po `npm install`
 a před `npm run build`) — do Gitu se nenahrávají.
 

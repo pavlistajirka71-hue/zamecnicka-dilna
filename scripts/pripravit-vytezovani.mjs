@@ -12,6 +12,7 @@ const cil = path.join(koren, "public", "vytezovani");
 const soubory = [
   [nm("pdfjs-dist", "legacy", "build", "pdf.min.mjs"), "pdf.min.mjs"],
   [nm("pdfjs-dist", "legacy", "build", "pdf.worker.min.mjs"), "pdf.worker.min.mjs"],
+  [nm("libheif-js", "libheif-wasm", "libheif-bundle.mjs"), "libheif-bundle.mjs"],
   [nm("tesseract.js", "dist", "tesseract.esm.min.js"), "tesseract.esm.min.js"],
   [nm("tesseract.js", "dist", "worker.min.js"), "worker.min.js"],
   [nm("tesseract.js-core", "tesseract-core-lstm.wasm.js"), "core/tesseract-core-lstm.wasm.js"],
