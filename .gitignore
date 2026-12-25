@@ -3,3 +3,6 @@ node_modules
 .env.local
 .vercel
 *.log
+
+# knihovny pro vytěžování — generuje scripts/pripravit-vytezovani.mjs
+/public/vytezovani

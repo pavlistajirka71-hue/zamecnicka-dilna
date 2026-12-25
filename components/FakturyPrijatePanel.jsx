@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CloudDownload, ChevronDown, ChevronRight, ExternalLink, Check, AlertTriangle, Ban, X } from "lucide-react";
+import { CloudDownload, ChevronDown, ChevronRight, ExternalLink, Check, AlertTriangle, Ban, X, ScanText } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { C, FONTS, fmtDate, fmtCislo } from "@/lib/theme";
 import { normalizovatFakturuZJson, sestavitZapisFaktury, stavFaktury, polozkyKZapisu, odkazNaDoklad, jePolozkaVyresena } from "@/lib/fakturyPrijate";
 import { Button, Select } from "./ui";
+import VytezeniDokladu from "./VytezeniDokladu";
 
 const kc = (n) => `${fmtCislo(n, 2, 2)} Kč`;
 
@@ -45,6 +46,7 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
   const [otevrenaId, setOtevrenaId] = useState(null);
   const [zprava, setZprava] = useState(null); // { typ: "ok"|"chyba", text }
   const [stahuji, setStahuji] = useState(false);
+  const [vytezovani, setVytezovani] = useState(false);
 
   const nacist = async () => {
     setNacitani(true);
@@ -139,15 +141,36 @@ export default function FakturyPrijatePanel({ orders, onZapsat }) {
     );
   }
 
+  if (vytezovani) {
+    return (
+      <VytezeniDokladu
+        orders={orders}
+        faktury={faktury}
+        onKonec={async (hlaska, obnovit) => {
+          setVytezovani(false);
+          if (hlaska) setZprava(hlaska);
+          if (obnovit) {
+            await nacist();
+            setFiltr("ke_zpracovani");
+          }
+        }}
+      />
+    );
+  }
+
   return (
     <div>
       <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 12, lineHeight: 1.45 }}>
-        Faktury vložené na Disk do složky „Faktury přijaté – ke zpracování“ vytěží Claude (napiš mu „zpracuj faktury“). Tady je pak načteš, roztřídíš a zapíšeš do zakázek.
+        Faktury vložené na Disk do složky „Faktury přijaté – ke zpracování“ vytěží aplikace sama (tlačítko Vytěžit doklady) nebo Claude (napiš mu „zpracuj faktury“ a pak dej Načíst z Disku). Tady je pak roztřídíš a zapíšeš do zakázek.
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
         <Button variant="primary" onClick={nacistZDisku} disabled={stahuji} type="button">
           <CloudDownload size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
           {stahuji ? "Načítám…" : "Načíst z Disku"}
+        </Button>
+        <Button variant="ghost" onClick={() => setVytezovani(true)} disabled={stahuji} type="button">
+          <ScanText size={16} style={{ verticalAlign: "middle", marginRight: 2 }} />
+          Vytěžit doklady
         </Button>
         <Select value={filtr} onChange={(e) => setFiltr(e.target.value)} style={{ width: "auto", fontSize: 14, padding: "8px 10px" }}>
           <option value="ke_zpracovani">Ke zpracování ({pocetKeZpracovani})</option>

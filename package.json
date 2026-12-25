@@ -6,18 +6,24 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "postinstall": "node scripts/pripravit-vytezovani.mjs",
+    "prebuild": "node scripts/pripravit-vytezovani.mjs"
   },
   "dependencies": {
     "@kenjiuno/msgreader": "1.28.0",
     "@supabase/supabase-js": "^2.45.4",
+    "@tesseract.js-data/ces": "1.0.0",
+    "fast-xml-parser": "5.12.1",
     "lucide-react": "1.61.0",
     "next": "15.5.29",
+    "pdfjs-dist": "6.5.438",
     "pdfkit": "^0.15.0",
     "postal-mime": "2.7.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "read-excel-file": "9.3.12"
+    "read-excel-file": "9.3.12",
+    "tesseract.js": "7.0.0"
   },
   "devDependencies": {
     "eslint": "^8.57.0",

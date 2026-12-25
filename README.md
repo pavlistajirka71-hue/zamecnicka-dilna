@@ -310,9 +310,81 @@ end $$;
 
 ## Zálohování
 
-Ikona databáze v hlavičce → **Zálohování**. Tlačítkem "Stáhnout zálohu" aplikace vyexportuje všechny zakázky, nastavení a katalog materiálů do jednoho JSON souboru — ulož si ho mimo aplikaci (Google Drive, e-mail). V nouzi jde zálohu zpátky nahrát a obnovit. Fotky (účtenky, podpisy, dokumentace) v záloze nejsou — ty leží v Supabase Storage a mají vlastní infrastrukturní odolnost, nejde o riziko "omylem smažu tabulku".
+### Automatická noční záloha na Google Disk
 
-Free tier Supabase nemá automatické denní zálohy (ty jsou až v Pro plánu, 25 $/měsíc) — tahle záloha z aplikace je rozumná náhrada zdarma. Doporučuju stáhnout jednou za čas, hlavně před větší úpravou dat.
+Každou noc (cca 3.–4. hodina) se všechna data aplikace uloží na Google Disk do složky **„Zálohy aplikace“**
+(vznikne sama v hlavní složce aplikace, nesdílí se odkazem) jako soubor `zaloha-dilna-RRRR-MM-DD.json`.
+
+- **Co v záloze je:** zakázky (včetně nákladů, práce, kalkulací), poptávky, odběratelé, dodavatelé, nastavení, katalog
+  materiálů, přijaté faktury, organizace (ARES), úkoly, stav počítadel čísel a **seznam uživatelů a jejich rolí**
+  (jen e-mail, jméno, role — žádná hesla).
+- **Co v záloze není:** fotky a soubory (ty leží na Google Disku samy) a přihlašovací klíč ke Google Disku.
+- **Kolik se jich drží:** posledních 60 dní + navždy záloha z 1. dne každého měsíce. Starší denní zálohy jdou
+  do koše na Disku (30 dní se dají vrátit).
+- **Zdarma:** spouští ji Vercel Cron (Hobby plán má 1 spuštění denně zdarma), soubor má jednotky MB.
+- Při zálohování se do databáze **nic nezapisuje** — jen se čte.
+
+**Zapnutí (jednou):**
+1. Vercel → projekt → **Settings → Environment Variables** → přidej `CRON_SECRET` = libovolný dlouhý náhodný text
+   (aspoň 32 znaků, jen písmena a číslice). Vercel ho pak sám posílá při nočním spuštění.
+2. **Redeploy** (Deployments → tři tečky u posledního → Redeploy).
+3. Kontrola: Vercel → **Settings → Cron Jobs** ukáže `/api/zaloha` s plánem `0 2 * * *` (2:00 UTC).
+4. V aplikaci: ikona databáze → **Zálohování** → **Zálohovat teď na Disk** → na Disku se objeví složka
+   „Zálohy aplikace“ s dnešním souborem. Panel ukazuje čas poslední zálohy.
+
+Hlídání: `/api/health` (hlídá UptimeRobot) vrací v `kontroly.zaloha` hodnotu `ok`, `stara` (poslední záloha je
+starší než 48 h → health vrátí chybu 503 a UptimeRobot pošle e-mail), `zatim-zadna` nebo `chyba`.
+
+### Ruční záloha
+
+Tlačítkem **Stáhnout zálohu** aplikace vyexportuje stejná data do JSON souboru do počítače/telefonu.
+Hodí se před větší úpravou dat.
+
+### Obnova ze zálohy
+
+**Zálohování → Nahrát a obnovit ze zálohy** → vyber soubor (ruční i noční záloha, i starší verze).
+Obnova dělá jen „doplň/přepiš podle ID“ (upsert) — **nic nemaže**. Obnovu dělej přihlášený jako **Správce (SA)**.
+
+### Obnova po havárii (Supabase projekt je pryč / rozbitý)
+
+Postup, když nejde obnovit do stávající databáze a je potřeba vše postavit znovu:
+
+1. **Nový Supabase projekt** (kapitola 1) — region `eu-north-1` (Stockholm), plán Free.
+2. **SQL Editor** → spusť celý `supabase/schema.sql` (obsahuje všechny tabulky, pravidla přístupu i funkce).
+   Pak pro jistotu ještě `supabase/aktualizace-vse-v-jednom.sql` (nic nemaže, jen doplní).
+3. **Authentication → Providers → Email**: vypni *Confirm email* a po založení lidí i *Allow new users to sign up*.
+4. **Vercel → Environment Variables**: přepiš `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   a `SUPABASE_SERVICE_ROLE_KEY` na hodnoty z nového projektu (Project Settings → API). Ostatní proměnné
+   (Google, `GOOGLE_DRIVE_FOLDER_ID`, `CRON_SECRET`…) zůstávají. → **Redeploy**.
+5. **Uživatelé:** otevři poslední zálohu z Disku (složka „Zálohy aplikace“), najdi v ní `"uzivatele"` —
+   je tam e-mail a role každého. Sebe založ v Supabase (Authentication → Users → Add user, *Auto Confirm*)
+   a nastav si SA příkazem z kapitoly **Role**. Ostatní založ v aplikaci (Nastavení → Spravovat uživatele)
+   se stejnými e-maily a rolemi; hesla jim nastav nová.
+6. Přihlas se do aplikace → **Zálohování → Nahrát a obnovit ze zálohy** → nahraj poslední zálohu z Disku.
+7. **Nastavení → Google Disk → Připojit** (přihlašovací klíč se kvůli bezpečnosti nezálohuje). Fotky i složky
+   zakázek na Disku zůstaly, odkazy v zakázkách budou fungovat dál.
+8. Kontrola: počet zakázek sedí se `"souhrn"` v záloze; nová zakázka dostane další číslo v řadě
+   (číslování se samo srovná podle nejvyššího existujícího čísla); `/api/health` vrací `ok: true`.
+
+## Vytěžování faktur přímo v aplikaci
+
+V okně **Faktury přijaté** je tlačítko **Vytěžit doklady**. Aplikace najde ve složce
+„Faktury přijaté – ke zpracování“ (i v podsložkách zakázek) doklady, které ještě nejsou v přehledu,
+a přečte je sama — **zdarma, bez cizích služeb**, všechno běží v prohlížeči:
+
+- **ISDOC** (samostatný soubor nebo vložený v PDF z Pohody apod.) — přesná data včetně položek,
+- **PDF z e-mailu** — text z PDF, dodavatel, IČO, čísla, data, DPH, součty a položky,
+- **skeny a fotky účtenek** — rozpoznání textu (Tesseract, čeština); fotka vzhůru nohama se sama otočí.
+
+Každý doklad se pak zkontroluje a případně opraví (součet položek musí sedět s celkem bez DPH),
+a uloží se do přehledu stejně jako „Načíst z Disku“. Název dodavatele se ověří v ARES podle IČO.
+Doklad ve složce zakázky (`Z-2026-0012 – …`) nebo s číslem zakázky na faktuře se rovnou předvyplní
+na tu zakázku. PDF a ISDOC jedné faktury se spojí. Dodací listy apod. jde tlačítkem
+„Není faktura → Zpracované“ jen přesunout (nic se nemaže).
+
+Knihovny pro čtení PDF a rozpoznávání textu (~16 MB) se při instalaci zkopírují z `node_modules`
+do `public/vytezovani` (skript `scripts/pripravit-vytezovani.mjs`, spouští se sám po `npm install`
+a před `npm run build`) — do Gitu se nenahrávají.
 
 ## Fotodokumentace průběhu práce
 
