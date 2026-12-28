@@ -57,16 +57,17 @@ export default function GoogleDrivePanel({ onClose }) {
   };
 
   const odpojit = async () => {
+    if (!window.confirm("Opravdu odpojit Google Disk? Fotky, PDF a noční záloha se na něj přestanou ukládat, dokud ho znovu nepřipojíš.")) return;
     setOdpojovani(true);
     setError("");
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token;
       const res = await fetch("/api/google-auth/disconnect", { method: "POST", headers: { Authorization: token ? `Bearer ${token}` : "" } });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "");
       await nacistStav();
     } catch (e) {
-      setError("Odpojení se nepovedlo, zkus to znovu.");
+      setError(e.message || "Odpojení se nepovedlo, zkus to znovu.");
     }
     setOdpojovani(false);
   };

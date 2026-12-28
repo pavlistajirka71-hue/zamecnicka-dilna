@@ -16,6 +16,15 @@ export async function POST(request) {
     return NextResponse.json({ error: "Chybí userId nebo neplatná role." }, { status: 400 });
   }
 
+  // Poslední správce nesmí přijít o roli — nikdo by ji pak už nemohl vrátit.
+  if (role === "user") {
+    const { data: spravci, error: chybaSpravcu } = await supabaseAdmin.from("uzivatele_role").select("user_id").eq("role", "sa");
+    if (chybaSpravcu) return NextResponse.json({ error: "Nastavení role se nepovedlo." }, { status: 500 });
+    if (!(spravci || []).some((s) => s.user_id !== userId)) {
+      return NextResponse.json({ error: "Tohle je poslední správce — nejdřív dej roli správce někomu dalšímu." }, { status: 409 });
+    }
+  }
+
   const { error } = await supabaseAdmin.from("uzivatele_role").upsert({ user_id: userId, role });
   if (error) return NextResponse.json({ error: "Nastavení role se nepovedlo." }, { status: 500 });
 

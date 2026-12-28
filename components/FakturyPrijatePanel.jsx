@@ -221,7 +221,9 @@ function FakturaKarta({ faktura, orders, otevrena, onPrepnout, onUlozeno, onZaps
 
   useEffect(() => {
     setPolozky(faktura.polozky || []);
-    setVybrane(new Set());
+    // Výběr zůstane i po průběžném uložení (rozdělování na víc zakázek jde klikat za sebou),
+    // odznačí se jen položky, které už jsou zapsané.
+    setVybrane((prev) => new Set([...prev].filter((i) => faktura.polozky?.[i] && !faktura.polozky[i].zapsano)));
   }, [faktura]);
 
   // Ve výběru zakázek jsou jen rozpracované; hotové a fakturované jdou přidat zaškrtnutím.

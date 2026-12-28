@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
@@ -74,6 +74,7 @@ import { sestavitSeznamOdberatelu, klicOdberatele, odberatelZFormulare } from "@
 import PoptavkaForm from "@/components/PoptavkaForm";
 import PoptavkaDetail from "@/components/PoptavkaDetail";
 import { zakazkaZPoptavky } from "@/lib/poptavky";
+import { upravitRadekBezpecne } from "@/lib/bezpecnyZapis";
 
 export default function HomePage() {
   const router = useRouter();
@@ -138,6 +139,7 @@ export default function HomePage() {
   const [globalMessage, setGlobalMessage] = useState("");
   const [isOffline, setIsOffline] = useState(false);
   const [offlineData, setOfflineData] = useState(false);
+  const [nacteniSelhalo, setNacteniSelhalo] = useState(false); // server neodpověděl — ukazují se uložená data
 
   // Zpracování návratu z Google přihlašovací obrazovky (viz app/api/google-auth/callback).
   useEffect(() => {
@@ -220,13 +222,17 @@ export default function HomePage() {
       supabase.from("organizace").select("*"),
       supabase.from("ukoly").select("*").order("created_at", { ascending: false }),
     ]);
+    // Supabase při výpadku nevyhodí výjimku, jen vrátí error. Dřív se tím seznam zakázek
+    // ukázal PRÁZDNÝ a prázdnem se přepsala i offline kopie v telefonu.
+    if (ordersRes.error) throw ordersRes.error;
     const noveOrders = ordersRes.data || [];
     setOrders(noveOrders);
     if (nastaveniRes.data) setNastaveni({ ...DEFAULT_NASTAVENI, ...nastaveniRes.data });
-    setMaterialHistory(historyRes.data || []);
-    setOrganizace(organizaceRes.data || []);
-    setUkoly(ukolyRes.data || []);
+    if (!historyRes.error) setMaterialHistory(historyRes.data || []);
+    if (!organizaceRes.error) setOrganizace(organizaceRes.data || []);
+    if (!ukolyRes.error) setUkoly(ukolyRes.data || []);
     setOfflineData(false);
+    setNacteniSelhalo(false);
     // Poptávky se načítají zvlášť: kdyby tabulka ještě neexistovala (nespuštěný
     // supabase/poptavky.sql), zbytek aplikace tím nesmí být nijak dotčený.
     // Databáze odběratelů — zvlášť (bez spuštěného supabase/odberatele.sql našeptávač
@@ -279,7 +285,10 @@ export default function HomePage() {
         await loadAllData();
       } catch (e) {
         // Network failed even though navigator.onLine said we're online (flaky connection) — fall back to cache.
+        console.error("Načtení dat se nepovedlo:", e);
         loadOfflineCache();
+        setOfflineData(true); // i bez kopie: prázdný seznam se nesmí uložit jako platná data
+        setNacteniSelhalo(true);
       }
       setLoading(false);
     })();
@@ -310,6 +319,14 @@ export default function HomePage() {
       }
     })();
   }, [session?.user?.id]);
+
+  // Po nepovedeném načtení to aplikace sama zkouší znovu, dokud server neodpoví.
+  useEffect(() => {
+    if (!nacteniSelhalo || !session) return;
+    const t = setInterval(() => loadAllData().catch(() => {}), 15000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nacteniSelhalo, session?.user?.id]);
 
   // Keep the offline snapshot fresh on every change (including live updates from teammates),
   // so opening the app without a connection shows the most recent data we've actually seen.
@@ -552,26 +569,24 @@ export default function HomePage() {
     setDetailPoptavkyId(data.id);
   };
 
-  const nacistAktualniPoptavku = async (id) => {
-    const { data, error } = await supabase.from("poptavky").select("fotky, poznamky").eq("id", id).single();
-    if (error) throw error;
+  const upravitSeznamPoptavky = async (p, sloupec, zmena) => {
+    const { data, error } = await upravitRadekBezpecne("poptavky", p.id, sloupec, (radek) => ({ [sloupec]: zmena(radek[sloupec] || []) }));
+    if (error) {
+      console.error(error);
+      setGlobalError("Uložení poptávky se nepovedlo. Zkontroluj připojení a zkus to znovu.");
+      throw error;
+    }
+    setPoptavky((prev) => prev.map((x) => (x.id === data.id ? data : x)));
     return data;
   };
 
-  const pridatFotkyKPoptavce = async (p, noveFotky) => {
-    const aktualni = await nacistAktualniPoptavku(p.id);
-    return upravitPoptavku(p, { fotky: [...(aktualni.fotky || []), ...noveFotky] });
-  };
+  const pridatFotkyKPoptavce = (p, noveFotky) => upravitSeznamPoptavky(p, "fotky", (akt) => [...akt, ...noveFotky]);
 
-  const odebratFotkuZPoptavky = async (p, fotkaId) => {
-    const aktualni = await nacistAktualniPoptavku(p.id);
-    return upravitPoptavku(p, { fotky: (aktualni.fotky || []).filter((f) => f.id !== fotkaId) });
-  };
+  const odebratFotkuZPoptavky = (p, fotkaId) => upravitSeznamPoptavky(p, "fotky", (akt) => akt.filter((f) => f.id !== fotkaId));
 
   const pridatPoznamkuKPoptavce = async (p, text) => {
-    const aktualni = await nacistAktualniPoptavku(p.id);
     const poznamka = { id: uid(), datum: todayISO(), autor: session?.user?.email || "", text };
-    return upravitPoptavku(p, { poznamky: [poznamka, ...(aktualni.poznamky || [])] });
+    return upravitSeznamPoptavky(p, "poznamky", (akt) => [poznamka, ...akt]);
   };
 
   const zmenitStavPoptavky = (p, stav) => upravitPoptavku(p, { stav });
@@ -718,9 +733,14 @@ export default function HomePage() {
     if (predchoziZakazka) {
       const zmeny = {};
       POLE_FORMULARE_ZAKAZKY.forEach((k) => {
-        if (k in cistaZakazka) zmeny[k] = cistaZakazka[k];
+        // Jen pole, která se ve formuláři opravdu změnila — co mezitím změnil kolega (třeba
+        // stav zakázky), se nepřepíše starou hodnotou z otevřeného formuláře.
+        const puvodni = editingOrder && editingOrder.id === order.id ? editingOrder[k] : undefined;
+        if (k in cistaZakazka && String(cistaZakazka[k] ?? "") !== String(puvodni ?? "")) zmeny[k] = cistaZakazka[k];
       });
-      dotaz = supabase.from("orders").update(zmeny).eq("id", order.id).select().single();
+      dotaz = Object.keys(zmeny).length
+        ? supabase.from("orders").update(zmeny).eq("id", order.id).select().single()
+        : supabase.from("orders").select("*").eq("id", order.id).single();
     } else {
       dotaz = supabase.from("orders").upsert(cistaZakazka).select().single();
     }
@@ -868,16 +888,16 @@ export default function HomePage() {
   // (dva lidé odškrtávající různé řádky si nic nepřepíšou) a zároveň se nastaví
   // příznak "materiál objednán", když je odškrtnuté všechno.
   const zmenitChecklistMaterialu = async (order, zmena) => {
-    const { data: akt, error: chybaCteni } = await supabase.from("orders").select("materialChecklist, kalkulace").eq("id", order.id).single();
-    if (chybaCteni) throw chybaCteni;
-    const novyChecklist = zmena(akt?.materialChecklist || {});
-    const stav = stavObjednaniMaterialu({ ...order, kalkulace: akt?.kalkulace, materialChecklist: novyChecklist }, nastaveni);
-    const patch = { materialChecklist: novyChecklist };
-    if (stav.celkem > 0) {
-      patch.materialObjednano = stav.vse;
-      patch.materialObjednanoDatum = stav.vse ? order.materialObjednanoDatum || todayISO() : null;
-    }
-    const { data, error } = await supabase.from("orders").update(patch).eq("id", order.id).select().single();
+    const { data, error } = await upravitRadekBezpecne("orders", order.id, "materialChecklist, kalkulace", (akt) => {
+      const novyChecklist = zmena(akt.materialChecklist || {});
+      const stav = stavObjednaniMaterialu({ ...order, kalkulace: akt.kalkulace, materialChecklist: novyChecklist }, nastaveni);
+      const patch = { materialChecklist: novyChecklist };
+      if (stav.celkem > 0) {
+        patch.materialObjednano = stav.vse;
+        patch.materialObjednanoDatum = stav.vse ? order.materialObjednanoDatum || todayISO() : null;
+      }
+      return patch;
+    });
     if (error) {
       console.error(error);
       throw error;
@@ -916,37 +936,42 @@ export default function HomePage() {
   // záznam se tím přepsal a zmizel. Teď se vždy nejdřív načte AKTUÁLNÍ seznam přímo
   // z databáze a změna se provede až na něm.
   const upravitSeznamZakazky = async (orderId, sloupec, zmena) => {
-    const { data: aktualni, error: chybaCteni } = await supabase.from("orders").select(sloupec).eq("id", orderId).single();
-    if (chybaCteni) return { data: null, error: chybaCteni };
-    const novy = zmena(Array.isArray(aktualni?.[sloupec]) ? aktualni[sloupec] : []);
-    return supabase.from("orders").update({ [sloupec]: novy }).eq("id", orderId).select().single();
+    return upravitRadekBezpecne("orders", orderId, sloupec, (radek) => ({ [sloupec]: zmena(Array.isArray(radek[sloupec]) ? radek[sloupec] : []) }));
+  };
+
+  // Přidá záznam na začátek seznamu; když tam už se stejným ID je (opakované uložení po
+  // výpadku), nahradí ho — nikdy nevznikne dvakrát.
+  const pridatDoSeznamu = (nove, akt) => {
+    const id = new Set(nove.map((x) => x.id));
+    return [...nove, ...akt.filter((x) => !id.has(x.id))];
   };
 
   // Z formuláře, který upravuje celý seznam (oprava/smazání záznamů), se do aktuálního
   // stavu v databázi přenesou jen skutečné změny: smazané, upravené a nově přidané
   // záznamy. Záznamy, které mezitím přidal někdo jiný, zůstanou.
   const sloucitZmenySeznamu = (puvodni, upraveny, aktualni) => {
-    const vse = [...(puvodni || []), ...(upraveny || []), ...(aktualni || [])];
-    if (vse.some((x) => !x || !x.id)) return upraveny; // starší záznamy bez id — nejde bezpečně sloučit
-    const idPuvodnich = new Set(puvodni.map((x) => x.id));
-    const idUpravenych = new Set(upraveny.map((x) => x.id));
-    const smazane = new Set([...idPuvodnich].filter((id) => !idUpravenych.has(id)));
-    const zmenene = new Map(upraveny.filter((x) => idPuvodnich.has(x.id)).map((x) => [x.id, x]));
-    const pridane = upraveny.filter((x) => !idPuvodnich.has(x.id));
-    return [...pridane, ...aktualni.filter((x) => !smazane.has(x.id)).map((x) => zmenene.get(x.id) || x)];
+    const klic = (x) => (x && x.id) || JSON.stringify(x); // starší záznamy bez id se poznají podle obsahu
+    const puvodniPodle = new Map((puvodni || []).map((x) => [klic(x), JSON.stringify(x)]));
+    const idUpravenych = new Set((upraveny || []).map(klic));
+    const smazane = new Set([...puvodniPodle.keys()].filter((id) => !idUpravenych.has(id)));
+    // Jen řádky, které se v tomhle okně opravdu změnily — nezměněné si ponechají verzi z databáze.
+    const zmenene = new Map((upraveny || []).filter((x) => puvodniPodle.has(klic(x)) && puvodniPodle.get(klic(x)) !== JSON.stringify(x)).map((x) => [klic(x), x]));
+    const pridane = (upraveny || []).filter((x) => !puvodniPodle.has(klic(x)));
+    const uzTam = new Set(pridane.map(klic));
+    return [...pridane, ...(aktualni || []).filter((x) => !smazane.has(klic(x)) && !uzTam.has(klic(x))).map((x) => zmenene.get(klic(x)) || x)];
   };
 
   const addWorkEntry = async (order, entry) => {
     // Kdy a kdo záznam zapsal — čas uložení, ne datum odvedené práce (to je entry.datum).
     const zaznam = { ...entry, zapsano: entry.zapsano || new Date().toISOString(), zapsal: entry.zapsal || session?.user?.email || null };
-    const { data, error } = await upravitSeznamZakazky(order.id, "prace", (akt) => [zaznam, ...akt]);
+    const { data, error } = await upravitSeznamZakazky(order.id, "prace", (akt) => pridatDoSeznamu([zaznam], akt));
     if (error) {
       console.error(error);
       setGlobalError("Záznam práce se nepovedlo uložit. Zkontroluj připojení a zkus to znovu.");
       throw error;
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
-    if (detailOrder && detailOrder.id === data.id) setDetailOrder(data);
+    setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
     aktualizovatArchivPdf([data]);
     setShowWorkModal(false);
   };
@@ -961,7 +986,7 @@ export default function HomePage() {
       throw error;
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
-    if (detailOrder && detailOrder.id === data.id) setDetailOrder(data);
+    setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
     aktualizovatArchivPdf([data]);
   };
 
@@ -970,8 +995,9 @@ export default function HomePage() {
   const zapsatNaklady = async (rozpocet) => {
     try {
       const vysledky = await Promise.all(
-        rozpocet.map(({ order, naklad }) => upravitSeznamZakazky(order.id, "naklady", (akt) => [naklad, ...akt]))
+        rozpocet.map(({ order, naklad }) => upravitSeznamZakazky(order.id, "naklady", (akt) => pridatDoSeznamu([naklad], akt)))
       );
+      promitnoutZapsane(vysledky);
       const chyba = vysledky.find((v) => v.error);
       if (chyba) throw chyba.error;
       setOrders((prev) => {
@@ -1002,6 +1028,18 @@ export default function HomePage() {
   // MŮŽE stát, že víc faktur patří ke stejné zakázce (dvě faktury na stejné číslo).
   // Aplikace proto zápisy nejdřív SESKUPÍ podle zakázky, ať dvě souběžné aktualizace
   // téhož řádku jedna druhou nepřepíší (klasické riziko souběhu).
+  // Tytéž položky téže faktury už na zakázce jsou (mezitím je zapsal kolega) → podruhé se nezapíšou.
+  const uzZapsanaFaktura = (n, akt) =>
+    !!n.fakturaId && akt.some((x) => x.id !== n.id && x.fakturaId === n.fakturaId && (x.fakturaPolozky || []).some((i) => (n.fakturaPolozky || []).includes(i)));
+
+  // Zápis do víc zakázek: co se povedlo, se hned promítne do aplikace, i když jiná zakázka selže.
+  const promitnoutZapsane = (vysledky) => {
+    const mapa = new Map(vysledky.filter((v) => v.data).map((v) => [v.data.id, v.data]));
+    setOrders((prev) => prev.map((o) => mapa.get(o.id) || o));
+    setDetailOrder((cur) => (cur && mapa.get(cur.id)) || cur);
+    aktualizovatArchivPdf([...mapa.values()]);
+  };
+
   const importovatFaktury = async (polozky) => {
     try {
       const podleZakazky = new Map();
@@ -1010,8 +1048,9 @@ export default function HomePage() {
         podleZakazky.get(order.id).naklady.push(naklad);
       });
       const vysledky = await Promise.all(
-        Array.from(podleZakazky.values()).map(({ order, naklady }) => upravitSeznamZakazky(order.id, "naklady", (akt) => [...naklady, ...akt]))
+        Array.from(podleZakazky.values()).map(({ order, naklady }) => upravitSeznamZakazky(order.id, "naklady", (akt) => pridatDoSeznamu(naklady.filter((n) => !uzZapsanaFaktura(n, akt)), akt)))
       );
+      promitnoutZapsane(vysledky);
       const chyba = vysledky.find((v) => v.error);
       if (chyba) throw chyba.error;
       setOrders((prev) => {
@@ -1036,14 +1075,14 @@ export default function HomePage() {
   // entry může být jedna fotka nebo pole fotek (výběr více fotek z galerie najednou)
   const addWorkPhoto = async (order, entry) => {
     const nove = Array.isArray(entry) ? entry : [entry];
-    const { data, error } = await upravitSeznamZakazky(order.id, "fotky", (akt) => [...nove, ...akt]);
+    const { data, error } = await upravitSeznamZakazky(order.id, "fotky", (akt) => pridatDoSeznamu(nove, akt));
     if (error) {
       console.error(error);
       setGlobalError("Fotku se nepovedlo uložit. Zkontroluj připojení a zkus to znovu.");
       throw error;
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
-    if (detailOrder && detailOrder.id === order.id) setDetailOrder(data);
+    setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
     setFotkaOrder(null);
   };
 
@@ -1084,15 +1123,15 @@ export default function HomePage() {
     }
   };
 
-  const saveNaklady = async (radky) => {
-    const { data, error } = await upravitSeznamZakazky(nakladyOrder.id, "naklady", (akt) => sloucitZmenySeznamu(nakladyOrder.naklady || [], radky, akt));
+  const saveNaklady = async (radky, zaklad) => {
+    const { data, error } = await upravitSeznamZakazky(nakladyOrder.id, "naklady", (akt) => sloucitZmenySeznamu(zaklad || nakladyOrder.naklady || [], radky, akt));
     if (error) {
       console.error(error);
       setGlobalError("Náklady se nepovedlo uložit. Zkontroluj připojení a zkus to znovu.");
       throw error;
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
-    if (detailOrder && detailOrder.id === data.id) setDetailOrder(data);
+    setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
     aktualizovatArchivPdf([data]);
     setNakladyOrder(null);
   };
@@ -1108,7 +1147,15 @@ export default function HomePage() {
     });
   };
 
-  const generatePdf = async (order, { poZmene = false } = {}) => {
+  // Dvě generování téže zakázky nejdou nikdy souběžně (vznikly by dva soubory) — řadí se za sebe.
+  const frontaPdf = useRef(new Map());
+  const generatePdf = (order, volby) => {
+    const dalsi = (frontaPdf.current.get(order.id) || Promise.resolve()).then(() => generatePdfTed(order, volby));
+    frontaPdf.current.set(order.id, dalsi.catch(() => {}));
+    return dalsi;
+  };
+
+  const generatePdfTed = async (order, { poZmene = false } = {}) => {
     setGeneratingPdfId(order.id);
     if (!poZmene) setGlobalError("");
     try {
@@ -1120,8 +1167,10 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || "Vygenerování PDF se nepovedlo.");
-      setOrders((prev) => prev.map((o) => (o.id === data.order.id ? data.order : o)));
-      if (detailOrder && detailOrder.id === data.order.id) setDetailOrder(data.order);
+      // Jen archiv — ostatní pole mohla mezitím dostat novější hodnotu.
+      const sArchivem = (o) => (o && o.id === data.order.id ? { ...o, archivy: data.order.archivy } : o);
+      setOrders((prev) => prev.map(sArchivem));
+      setDetailOrder(sArchivem);
     } catch (err) {
       console.error(err);
       setGlobalError(
@@ -1203,15 +1252,31 @@ export default function HomePage() {
   };
 
   const saveProtokol = async (order, protokol) => {
-    const { data, error } = await supabase.from("orders").update({ protokol }).eq("id", order.id).select().single();
+    let kolize = null;
+    const { data, error } = await upravitRadekBezpecne("orders", order.id, "protokol", ({ protokol: ted }) => {
+      kolize = null;
+      // Zákazník mohl mezitím protokol podepsat přes odkaz (a telefon to ještě neví) — podpis se nikdy nepřepíše.
+      if (ted?.stav === "podepsano" && protokol.stav !== "podepsano") kolize = ted;
+      // Protokol mezitím založil kolega — platí jeho verze (a odkaz pro zákazníka).
+      else if (ted?.token && ted.token !== protokol.token) return null;
+      return kolize ? null : { protokol };
+    });
+    if (kolize) {
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, protokol: kolize } : o)));
+      setDetailOrder((cur) => (cur && cur.id === order.id ? { ...cur, protokol: kolize } : cur));
+      const e = new Error("Protokol je už podepsaný.");
+      e.proUzivatele = "Zákazník mezitím protokol podepsal — tvoje poslední úprava se neuložila. Podepsaná verze je teď zobrazená.";
+      e.aktualniProtokol = kolize;
+      throw e;
+    }
     if (error) {
       console.error(error);
       setGlobalError("Protokol se nepovedlo uložit. Zkontroluj připojení a zkus to znovu.");
       throw error;
     }
     setOrders((prev) => prev.map((o) => (o.id === data.id ? data : o)));
-    if (detailOrder && detailOrder.id === order.id) setDetailOrder(data);
-    setProtokolOrder(data);
+    setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
+    setProtokolOrder((cur) => (cur && cur.id === data.id ? data : cur));
     return data;
   };
 
@@ -1247,7 +1312,7 @@ export default function HomePage() {
       setGlobalError("Zakázka se uložila, ale katalog materiálů (pro příští našeptávání) se uložit nepovedlo. Zkus to prosím znovu.");
     }
     setKalkulaceOrder(null);
-    if (detailOrder && detailOrder.id === order.id) setDetailOrder(data);
+    setDetailOrder((cur) => (cur && cur.id === data.id ? data : cur));
   };
 
   const filteredOrders = useMemo(() => {
@@ -1389,9 +1454,12 @@ export default function HomePage() {
           <button onClick={() => setShowMaterialy(true)} title="Katalog materiálů" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
             <Layers size={20} />
           </button>
-          <button onClick={() => setShowNastaveni(true)} title="Nastavení" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
-            <Settings size={20} />
-          </button>
+          {/* Sazby, údaje firmy, uživatele a pracovníky mění jen správce (vynucené i v databázi). */}
+          {mojeRole === "sa" && (
+            <button onClick={() => setShowNastaveni(true)} title="Nastavení" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
+              <Settings size={20} />
+            </button>
+          )}
           <button onClick={signOut} title="Odhlásit se" style={{ background: "none", border: "none", cursor: "pointer", color: C.ink, padding: 8 }}>
             <LogOut size={20} />
           </button>
@@ -1410,6 +1478,12 @@ export default function HomePage() {
           }}
         >
           Jsi offline — aplikace zobrazuje poslední stažená data{offlineData ? "" : " z aktuální relace"}. Změny teď nejde uložit — zapiš je, až bude připojení zpátky.
+        </div>
+      )}
+
+      {nacteniSelhalo && !isOffline && (
+        <div style={{ background: "#FBF3E4", color: C.ink, borderBottom: `1px solid ${C.brass}`, padding: "10px 16px", fontSize: 13, textAlign: "center" }}>
+          Server teď neodpovídá — {orders.length ? "vidíš naposledy stažená data" : "data se nepodařilo načíst (zakázky jsou v pořádku v databázi)"}. Aplikace to zkouší sama znovu.
         </div>
       )}
 
@@ -1896,6 +1970,8 @@ export default function HomePage() {
           title={editingOrder ? "Upravit zakázku" : poptavkaProZakazku ? `Zakázka z poptávky ${poptavkaProZakazku.cislo}` : duplikatZakazky ? "Duplikovat zakázku" : "Nová zakázka"}
           onClose={() => {
             setShowOrderForm(false);
+            setNadrazenaZakazkaProNovou(null);
+            setDuplikatZakazky(null);
             if (poptavkaProZakazku) {
               setDetailPoptavkyId(poptavkaProZakazku.id);
               setPoptavkaProZakazku(null);
@@ -2022,7 +2098,7 @@ export default function HomePage() {
         <Modal title="Faktury přijaté" onClose={() => setShowImportFaktur(false)} zIndex={60} width={640}>
           <div style={{ display: "flex", gap: 0, marginBottom: 14 }}>
             {[
-              { key: "disk", label: "Z Disku (Claude)" },
+              { key: "disk", label: "Doklady z Disku" },
               { key: "flexi", label: "Import z Flexi" },
             ].map((z, i) => (
               <button
@@ -2055,7 +2131,7 @@ export default function HomePage() {
         </Modal>
       )}
 
-      {showNastaveni && (
+      {showNastaveni && mojeRole === "sa" && (
         <Modal title="Nastavení" onClose={() => setShowNastaveni(false)} width={460}>
           <NastaveniForm
             initial={nastaveni}
@@ -2082,6 +2158,7 @@ export default function HomePage() {
       {showZaloha && (
         <Modal title="Zálohování" onClose={() => setShowZaloha(false)} width={520}>
           <ZalohaPanel
+            jeSpravce={mojeRole === "sa"}
             orders={orders}
             poptavky={poptavky}
             dodavatele={dodavatele}
@@ -2281,7 +2358,10 @@ export default function HomePage() {
               setDetailOrder(null);
               setShowOrderForm(true);
             }}
-            onClose={() => setDetailOrder(null)}
+            onClose={() => {
+              setDetailOrder(null);
+              setDetailZalozka(null);
+            }}
           />
         </Modal>
       )}

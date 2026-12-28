@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Search } from "lucide-react";
-import { C, FONTS, STATUSES, uid, todayISO, nextOrderNumber, dalsiCisloPodzakazky } from "@/lib/theme";
+import { C, FONTS, STATUSES, uid, todayISO, nextOrderNumber, dalsiCisloPodzakazky, normalizovatKalkulaci } from "@/lib/theme";
 import { supabase } from "@/lib/supabaseClient";
 import { Field, TextInput, TextArea, Select, Button, SectionLabel } from "./ui";
 import ZakaznikNaseptavac from "./ZakaznikNaseptavac";
@@ -15,7 +15,7 @@ export default function OrderForm({ initial, zPoptavky, orders, organizace, odbe
       // protokol ani archivy. Ty patří ke KONKRÉTNÍMU průběhu té staré zakázky,
       // ne k šabloně, kterou aplikace duplikuje.
       const d = duplikatZakazky;
-      const novaKalkulace = (d.kalkulace || []).map(({ sazby, ...p }) => ({
+      const novaKalkulace = normalizovatKalkulaci(d.kalkulace).map(({ sazby, ...p }) => ({
         // uložené sazby originálu se nepřenáší — kopie se počítá s aktuálními sazbami
         ...p,
         id: uid(),

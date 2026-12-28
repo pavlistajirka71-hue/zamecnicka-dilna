@@ -14,7 +14,7 @@ import {
   DPH_SAZBA,
   fmtMoney,
   fmtDate,
-  isOverdue, fmtCislo, seznamMaterialuKObjednani, fmtDatumCas, kdoZapsal } from "@/lib/theme";
+  isOverdue, fmtCislo, seznamMaterialuKObjednani, fmtDatumCas, kdoZapsal, todayISO } from "@/lib/theme";
 import MaterialChecklist from "./MaterialChecklist";
 import { Button, SectionLabel, StampBadge, Modal, Field, TextInput, AutoCompleteTextInput, TextInputSNabidkou, Select, iconBtnStyle } from "./ui";
 import ReceiptThumbnail from "./ReceiptThumbnail";
@@ -172,25 +172,6 @@ export default function OrderDetail({
               )}
             </div>
           )}
-          {/* Adresa / identifikace zákazníka — klepnutím se otevře v mapě (cesta na montáž) */}
-          {order.zakaznikIdentifikace && order.zakaznikIdentifikace.trim() && (
-            <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                order.zakaznikIdentifikace
-                  .split("\n")
-                  .map((r) => r.trim())
-                  .filter((r) => r && !/^(DIČ|IČO?|tel|e-?mail)(?=[\s.:]|$)/i.test(r))
-                  .join(", ")
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Otevřít v mapě"
-              style={{ display: "flex", alignItems: "flex-start", gap: 5, color: C.steel, textDecoration: "none", fontSize: 13, marginTop: 6, whiteSpace: "pre-line" }}
-            >
-              <MapPin size={15} style={{ flexShrink: 0, marginTop: 1 }} /> {order.zakaznikIdentifikace.trim()}
-            </a>
-          )}
-          {order.ico && <div style={{ fontSize: 12, color: C.inkSoft, fontFamily: FONTS.mono, marginTop: 4 }}>IČO: {order.ico}</div>}
         </div>
         <StampBadge status={order.stav} />
       </div>
@@ -486,7 +467,7 @@ export default function OrderDetail({
                   </button>
                 ) : (
                   <button
-                    onClick={() => onZmenitDilciPole(order, { materialObjednano: true, materialObjednanoDatum: new Date().toISOString().slice(0, 10) })}
+                    onClick={() => onZmenitDilciPole(order, { materialObjednano: true, materialObjednanoDatum: todayISO() })}
                     style={{ display: "flex", alignItems: "center", gap: 6, background: "none", border: `1px solid ${C.line}`, borderRadius: 6, padding: "6px 10px", cursor: "pointer", color: C.inkSoft, fontSize: 13 }}
                   >
                     Označit jako objednané u dodavatele
@@ -859,8 +840,8 @@ export default function OrderDetail({
       </div>
 
       {viewPhoto && (
-        <Modal title="Účtenka" onClose={() => setViewPhoto(null)} width={520}>
-          <img src={viewPhoto} alt="Účtenka" referrerPolicy="no-referrer" style={{ width: "100%", borderRadius: 8 }} />
+        <Modal title="Fotka" onClose={() => setViewPhoto(null)} width={520}>
+          <img src={viewPhoto} alt="Fotka" referrerPolicy="no-referrer" style={{ width: "100%", borderRadius: 8 }} />
         </Modal>
       )}
     </div>

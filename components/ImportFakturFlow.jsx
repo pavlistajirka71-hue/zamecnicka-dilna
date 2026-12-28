@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { readSheet } from "read-excel-file/browser";
 import { Upload, Check, AlertTriangle } from "lucide-react";
 import { C, FONTS, uid, parseFakturyCSV, sestavitNakladZFaktury, jeMoznaDuplicitaNakladu, odhadnoutUdajeFaktury, sparovatFakturySZakazkami } from "@/lib/theme";
+import { precistTextSouboru } from "@/lib/csv";
 import { Button, Select } from "./ui";
 
 // Vrátí pole řádků (objekty sloupec -> hodnota) z XLSX souboru — export z Flexi bývá
@@ -44,6 +45,11 @@ export default function ImportFakturFlow({ orders, onImportovat, onClose }) {
   const [chyba, setChyba] = useState("");
   const [importuji, setImportuji] = useState(false);
   const [vysledek, setVysledek] = useState(null);
+  const idRadku = useRef(new Map()); // stejné ID řádku i při opakovaném importu po výpadku
+  const idPro = (radek) => {
+    if (!idRadku.current.has(radek)) idRadku.current.set(radek, uid());
+    return idRadku.current.get(radek);
+  };
 
   const zpracovatSoubor = async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -55,7 +61,7 @@ export default function ImportFakturFlow({ orders, onImportovat, onClose }) {
         return;
       }
       const jeExcel = /\.xlsx$/i.test(file.name);
-      const radky = jeExcel ? await parseFakturyXLSX(file) : parseFakturyCSV(await file.text());
+      const radky = jeExcel ? await parseFakturyXLSX(file) : parseFakturyCSV(await precistTextSouboru(file));
       if (radky.length === 0) {
         setChyba("V souboru aplikace nenašla žádné řádky s daty — zkontroluj, že je to opravdu export faktur z Flexi.");
         return;
@@ -95,7 +101,7 @@ export default function ImportFakturFlow({ orders, onImportovat, onClose }) {
     try {
       const zeSparovanych = zpracovano.sparovane
         .filter((_, i) => vybrane.has(i))
-        .map(({ order, radek }) => ({ order, naklad: { id: uid(), ...sestavitNakladZFaktury(radek) } }));
+        .map(({ order, radek }) => ({ order, naklad: { id: idPro(radek), ...sestavitNakladZFaktury(radek) } }));
 
       // Ručně dopárované — aplikace bere jen ty, u kterých byla opravdu vybraná
       // konkrétní zakázka; zbytek aplikace bez dalšího ptaní zahodí (uživatel to
@@ -105,7 +111,7 @@ export default function ImportFakturFlow({ orders, onImportovat, onClose }) {
         .filter(({ orderId }) => orderId)
         .map(({ polozka, orderId }) => {
           const order = orders.find((o) => o.id === orderId);
-          return { order, naklad: { id: uid(), ...sestavitNakladZFaktury(polozka.radek) } };
+          return { order, naklad: { id: idPro(polozka.radek), ...sestavitNakladZFaktury(polozka.radek) } };
         })
         .filter(({ order }) => order);
 

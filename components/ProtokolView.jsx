@@ -19,7 +19,9 @@ export default function ProtokolView({ order, nastaveni, onSave, onClose, onPrin
   // Persist a fresh protocol right away so a share link/token exists in the database.
   useEffect(() => {
     if (!order.protokol) {
-      onSave(order, protokol).catch(() => {});
+      onSave(order, protokol)
+        .then((ulozena) => ulozena?.protokol && setProtokol(ulozena.protokol)) // kolega ho mohl mezitím založit dřív
+        .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -68,6 +70,11 @@ export default function ProtokolView({ order, nastaveni, onSave, onClose, onPrin
     set("zhotovitel", zNastaveniAktualni);
   };
 
+  // Protokol mezitím podepsal zákazník — ukáže se podepsaná verze místo přepsání.
+  const prevzitAktualni = (e) => {
+    if (e?.aktualniProtokol) setProtokol(e.aktualniProtokol);
+  };
+
   const saveDetails = async () => {
     if (jePodepsano) {
       const potvrzeno = window.confirm(
@@ -82,7 +89,8 @@ export default function ProtokolView({ order, nastaveni, onSave, onClose, onPrin
       await onSave(order, next);
       if (jePodepsano) setProtokol(next);
     } catch (e) {
-      setError("Uložení se nepovedlo, zkus to znovu.");
+      prevzitAktualni(e);
+      setError(e.proUzivatele || "Uložení se nepovedlo, zkus to znovu.");
     }
     setSaving(false);
   };
@@ -93,11 +101,12 @@ export default function ProtokolView({ order, nastaveni, onSave, onClose, onPrin
     setError("");
     try {
       const path = await nahratFotku(signatureBlob, `podpis-${order.cislo}-${Date.now()}.png`, "protokoly", order);
-      const next = { ...protokol, podpisPath: path, podpisDatum: new Date().toISOString().slice(0, 10), stav: "podepsano" };
+      const next = { ...protokol, podpisPath: path, podpisDatum: todayISO(), stav: "podepsano" };
       await onSave(order, next);
       setProtokol(next);
     } catch (e) {
-      setError("Uložení podpisu se nepovedlo. Zkontroluj připojení a zkus to znovu.");
+      prevzitAktualni(e);
+      setError(e.proUzivatele || "Uložení podpisu se nepovedlo. Zkontroluj připojení a zkus to znovu.");
     }
     setSaving(false);
   };

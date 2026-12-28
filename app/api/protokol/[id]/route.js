@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { nahratFotkuNaServeru } from "@/lib/photoUpload";
-import { nazevSlozkyZakazky } from "@/lib/theme";
+import { nazevSlozkyZakazky, todayISO } from "@/lib/theme";
 
 function safeProtokol(protokol, signatureUrl, fotky) {
   return {
@@ -90,10 +90,16 @@ export async function POST(request, { params }) {
     return NextResponse.json({ error: "Nahrání podpisu se nepovedlo." }, { status: 500 });
   }
 
+  // Nahrávání podpisu pár vteřin trvá — protokol se proto před uložením načte znovu, ať se
+  // nepřepíše oprava údajů, kterou mezitím uložila dílna (a ať nejde podepsat dvakrát).
+  const { data: cerstva } = await supabase.from("orders").select("protokol").eq("id", id).maybeSingle();
+  if (cerstva?.protokol?.stav === "podepsano") return NextResponse.json({ error: "Protokol je už podepsaný." }, { status: 409 });
+  const aktualniProtokol = cerstva?.protokol?.token === token ? cerstva.protokol : order.protokol;
+
   const nextProtokol = {
-    ...order.protokol,
+    ...aktualniProtokol,
     podpisPath,
-    podpisDatum: new Date().toISOString().slice(0, 10),
+    podpisDatum: todayISO(),
     stav: "podepsano",
   };
 
@@ -103,5 +109,6 @@ export async function POST(request, { params }) {
   }
 
   const fotky = await ziskatFotkyKProtokolu(supabase, order);
-  return NextResponse.json({ protokol: safeProtokol(nextProtokol, podpisPath, fotky) });
+  const signatureUrl = await ziskatSignedUrl(supabase, podpisPath, "protokoly");
+  return NextResponse.json({ protokol: safeProtokol(nextProtokol, signatureUrl, fotky) });
 }

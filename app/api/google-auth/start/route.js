@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { overitPrihlaseni } from "@/lib/role";
+import { overitPrihlaseni, jeSA } from "@/lib/role";
 import { vytvoritState } from "@/lib/googleOAuthState";
 
 // Připojení Google Drive smí spustit jen přihlášený uživatel aplikace.
@@ -19,6 +19,9 @@ export async function POST(request) {
   const supabaseAdmin = getSupabaseAdmin();
   const user = await overitPrihlaseni(supabaseAdmin, request);
   if (!user) return NextResponse.json({ error: "Neplatné přihlášení." }, { status: 401 });
+  if (!(await jeSA(supabaseAdmin, user.id))) {
+    return NextResponse.json({ error: "Propojení s Google Diskem smí měnit jen správce." }, { status: 403 });
+  }
 
   const redirectUri = `${request.nextUrl.origin}/api/google-auth/callback`;
   const params = new URLSearchParams({

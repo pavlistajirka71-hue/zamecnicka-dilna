@@ -2,7 +2,8 @@
 import { useRef, useState } from "react";
 import { Plus, Trash2, Pencil, Upload, X } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { C, FONTS, MATERIAL_UNITS, fmtMoney, fmtCislo } from "@/lib/theme";
+import { C, FONTS, MATERIAL_UNITS, fmtMoney, fmtCislo, parseCastku } from "@/lib/theme";
+import { rozdelitCsv, precistTextSouboru } from "@/lib/csv";
 import { Field, TextInput, Select, Button, iconBtnStyle } from "./ui";
 
 function ParseError(msg) {
@@ -11,10 +12,9 @@ function ParseError(msg) {
 
 function parseCSV(text) {
   // Podporuje oddělovač ; nebo , a hlavičku: dodavatel;nazev;cena;jednotka;vaha;plocha
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) throw new ParseError("Soubor neobsahuje žádná data.");
-  const delimiter = lines[0].includes(";") ? ";" : ",";
-  const header = lines[0].split(delimiter).map((h) => h.trim().toLowerCase());
+  const radky = rozdelitCsv(text);
+  if (radky.length < 2) throw new ParseError("Soubor neobsahuje žádná data.");
+  const header = radky[0].map((h) => h.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
   const idx = {
     dodavatel: header.indexOf("dodavatel"),
     nazev: header.indexOf("nazev"),
@@ -25,9 +25,8 @@ function parseCSV(text) {
   };
   if (idx.nazev === -1) throw new ParseError('CSV musí mít sloupec "nazev".');
 
-  return lines.slice(1).map((line) => {
-    const cols = line.split(delimiter).map((c) => c.trim().replace(/^"|"$/g, ""));
-    const cislo = (i) => (i > -1 && cols[i] ? Number(cols[i].replace(",", ".")) || 0 : 0);
+  return radky.slice(1).map((cols) => {
+    const cislo = (i) => (i > -1 && cols[i] ? parseCastku(cols[i]) : 0);
     return {
       nazev: cols[idx.nazev] || "",
       dodavatel: idx.dodavatel > -1 ? cols[idx.dodavatel] || "" : "",
@@ -57,19 +56,15 @@ export default function MaterialyKatalog({ materialHistory, onChange, onClose })
     };
     if (!clean.nazev) return;
     setRowError("");
-    const renamed = originalNazev && originalNazev.toLowerCase() !== clean.nazev.toLowerCase();
-    if (renamed) {
-      // "nazev" is the primary key — upserting under a new name would leave the old row behind.
-      const { error: delErr } = await supabase.from("material_history").delete().eq("nazev", originalNazev);
-      if (delErr) {
-        setRowError("Uložení se nepovedlo, zkus to znovu.");
-        return;
-      }
-    }
     const { error } = await supabase.from("material_history").upsert(clean);
     if (error) {
       setRowError("Uložení se nepovedlo, zkus to znovu.");
       return;
+    }
+    // Přejmenování ("nazev" je klíč): starý řádek se odebere až po úspěšném uložení nového.
+    if (originalNazev && originalNazev !== clean.nazev) {
+      const { error: delErr } = await supabase.from("material_history").delete().eq("nazev", originalNazev);
+      if (delErr) setRowError("Materiál je uložený pod novým názvem, ale starý název se nepovedlo odebrat — smaž ho ručně.");
     }
     const next = [...materialHistory.filter((m) => m.nazev.toLowerCase() !== clean.nazev.toLowerCase() && m.nazev !== originalNazev), clean];
     onChange(next);
@@ -94,8 +89,15 @@ export default function MaterialyKatalog({ materialHistory, onChange, onClose })
     setImportError("");
     setImporting(true);
     try {
-      const text = await file.text();
-      const rows = parseCSV(text).filter((r) => r.nazev);
+      const text = await precistTextSouboru(file);
+      // Stejný materiál dvakrát v souboru: platí poslední řádek (databáze by jinak odmítla celý import).
+      // Materiál, který v katalogu už je (třeba jen jinak velkými písmeny), se přepíše, nezaloží se podruhé.
+      const nazvyVKatalogu = new Map(materialHistory.map((m) => [m.nazev.toLowerCase(), m.nazev]));
+      const jedinecne = new Map();
+      parseCSV(text)
+        .filter((r) => r.nazev)
+        .forEach((r) => jedinecne.set(r.nazev.toLowerCase(), { ...r, nazev: nazvyVKatalogu.get(r.nazev.toLowerCase()) || r.nazev }));
+      const rows = Array.from(jedinecne.values());
       if (rows.length === 0) throw new ParseError("V souboru se nenašly žádné platné řádky.");
       const { error } = await supabase.from("material_history").upsert(rows);
       if (error) throw error;

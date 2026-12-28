@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Wrench, Truck, Plus } from "lucide-react";
 import { C, FONTS, uid, todayISO, UZAVRENE_STAVY, nabidkaPracovniku, fmtCislo, nextOrderNumber } from "@/lib/theme";
 import { supabase } from "@/lib/supabaseClient";
@@ -28,6 +28,7 @@ export default function WorkLogFlow({ orders, nastaveni, uzivatele, onSubmit, on
   const [popis, setPopis] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const idZaznamu = useRef(uid()); // stejné ID i při opakovaném uložení po výpadku — nevznikne dvakrát
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -259,7 +260,7 @@ export default function WorkLogFlow({ orders, nastaveni, uzivatele, onSubmit, on
             setSaving(true);
             setError("");
             try {
-              await onSubmit(order, { id: uid(), datum, typ, pracovnik, hodiny: Number(hodiny), popis });
+              await onSubmit(order, { id: idZaznamu.current, datum, typ, pracovnik, hodiny: Number(hodiny), popis });
             } catch (e) {
               setError("Uložení se nepovedlo, zkus to prosím znovu.");
               setSaving(false);

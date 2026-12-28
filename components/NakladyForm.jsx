@@ -12,6 +12,9 @@ export default function NakladyForm({ order, nastaveni, onSave, onDirtyChange, o
     return seedNakladyZKalkulace(polozky, nastaveni);
   });
   const puvodniRadky = useRef(radky);
+  // Stav v databázi při otevření okna — uložení podle něj pozná, co jsi změnil ty a co
+  // mezitím přidal kolega (jeho náklad se nesmí smazat).
+  const zakladniNaklady = useRef(order.naklady || []);
   const [novyPopis, setNovyPopis] = useState("");
   const [novaCastka, setNovaCastka] = useState("");
   const [novyDatum, setNovyDatum] = useState(todayISO());
@@ -173,9 +176,14 @@ export default function NakladyForm({ order, nastaveni, onSave, onDirtyChange, o
             if (radky.some((r) => !(Number(r.castka) > 0))) return;
             setSaving(true);
             try {
-              await onSave(radky.map((r) => ({ ...r, castka: Number(r.castka) })));
+              await onSave(
+                radky.map((r) => ({ ...r, castka: Number(r.castka) })),
+                zakladniNaklady.current
+              );
               puvodniRadky.current = radky;
               if (onDirtyChange) onDirtyChange(false);
+            } catch (e) {
+              console.error(e); // hláška je nahoře v aplikaci, rozepsané náklady tu zůstanou
             } finally {
               setSaving(false);
             }

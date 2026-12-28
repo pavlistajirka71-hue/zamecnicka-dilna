@@ -28,6 +28,11 @@ export default function ZapsatNakladFlow({ orders, onSubmit, onClose, predvybran
   const [error, setError] = useState("");
   const fileInputRef = useRef(null);
   const galerieRef = useRef(null);
+  // Při opakovaném uložení po výpadku se použijí stejná ID (a už nahraná fotka) — část,
+  // která se do některé zakázky zapsala napoprvé, se tak nezdvojí.
+  const idNakladu = useRef({});
+  const idRozpoctu = useRef(uid());
+  const nahrana = useRef({ blob: null, path: null });
 
   const filtrovane = useMemo(() => {
     const q = hledat.trim().toLowerCase();
@@ -70,16 +75,18 @@ export default function ZapsatNakladFlow({ orders, onSubmit, onClose, predvybran
       if (photoBlob) {
         // Jedna fotka (jedna účtenka) se může vztahovat k víc zakázkám najednou —
         // nahraje se jednou a odkaz se použije u všech vybraných zakázek.
-        fotoPath = await nahratFotku(photoBlob, `naklad-${uid()}.jpg`, "uctenky", vybrane[0]);
+        if (nahrana.current.blob !== photoBlob) nahrana.current = { blob: photoBlob, path: await nahratFotku(photoBlob, `naklad-${uid()}.jpg`, "uctenky", vybrane[0]) };
+        fotoPath = nahrana.current.path;
       }
-      const rozpocet = rozpocitatNaklad(vybrane, Number(castka));
+      // Zakázka bez vyplněné ceny má podíl 0 Kč — nulový náklad se nezapisuje.
+      const rozpocet = rozpocitatNaklad(vybrane, Number(castka)).filter((r) => r.castka > 0);
       // Části jednoho nákladu rozpočítaného mezi víc zakázek mají společné rozpocetId —
       // v měsíčním reportu jízd/účtenek se pak ukážou jako jeden řádek s celou částkou.
-      const rozpocetId = rozpocet.length > 1 ? uid() : null;
+      const rozpocetId = rozpocet.length > 1 ? idRozpoctu.current : null;
       await onSubmit(
         rozpocet.map(({ order, castka: dil }) => ({
           order,
-          naklad: { id: uid(), popis: popis.trim() || "Náklad", castka: dil, fotoPath, datum: datum || null, jeJizda, ...(rozpocetId ? { rozpocetId } : {}) },
+          naklad: { id: (idNakladu.current[order.id] ||= uid()), popis: popis.trim() || "Náklad", castka: dil, fotoPath, datum: datum || null, jeJizda, ...(rozpocetId ? { rozpocetId } : {}) },
         }))
       );
     } catch (err) {
@@ -150,7 +157,9 @@ export default function ZapsatNakladFlow({ orders, onSubmit, onClose, predvybran
           {nahled.map(({ order, castka: dil }) => (
             <div key={order.id} style={{ display: "flex", justifyContent: "space-between" }}>
               <span>{order.cislo}</span>
-              <span style={{ fontFamily: FONTS.mono }}>{dil.toLocaleString("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Kč</span>
+              <span style={{ fontFamily: FONTS.mono, color: dil > 0 ? undefined : C.danger }}>
+                {dil > 0 ? `${dil.toLocaleString("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Kč` : "nemá cenu — nezapíše se"}
+              </span>
             </div>
           ))}
         </div>

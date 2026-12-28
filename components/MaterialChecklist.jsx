@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Plus, Trash2, CheckCircle2 } from "lucide-react";
-import { C, FONTS, uid, fmtDate, fmtMoney, fmtCislo, seznamMaterialuKObjednani } from "@/lib/theme";
+import { C, FONTS, uid, todayISO, fmtDate, fmtMoney, fmtCislo, seznamMaterialuKObjednani } from "@/lib/theme";
 import { Button, TextInput } from "./ui";
 
 // Checklist objednání materiálu v detailu zakázky. Každé odškrtnutí se ukládá hned
@@ -46,7 +46,7 @@ export default function MaterialChecklist({ order, nastaveni, mujEmail, onZmena 
     const objednat = !jeObjednano(r);
     ulozit(r.klic, (ch) => {
       const stav = { ...(ch.stav || {}) };
-      if (objednat) stav[r.klic] = { objednano: true, datum: new Date().toISOString().slice(0, 10), kdo: mujEmail || "", nazev: r.nazev, popisMnozstvi: popisMnozstvi(r) };
+      if (objednat) stav[r.klic] = { objednano: true, datum: todayISO(), kdo: mujEmail || "", nazev: r.nazev, popisMnozstvi: popisMnozstvi(r) };
       else delete stav[r.klic];
       return { ...ch, stav };
     }, { [r.klic]: objednat });
@@ -57,7 +57,7 @@ export default function MaterialChecklist({ order, nastaveni, mujEmail, onZmena 
       const stav = { ...(ch.stav || {}) };
       kObjednani.forEach((r) => {
         if (!(stav[r.klic] && stav[r.klic].objednano))
-          stav[r.klic] = { objednano: true, datum: new Date().toISOString().slice(0, 10), kdo: mujEmail || "", nazev: r.nazev, popisMnozstvi: popisMnozstvi(r) };
+          stav[r.klic] = { objednano: true, datum: todayISO(), kdo: mujEmail || "", nazev: r.nazev, popisMnozstvi: popisMnozstvi(r) };
       });
       return { ...ch, stav };
     });

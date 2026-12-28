@@ -452,3 +452,7 @@ Aplikace teď umí zakládat přístupy pro kolegy přímo v aplikaci, bez nutno
 - Supabase free tier: 500 MB databáze, 1 GB úložiště na fotky — při 5 lidech vydrží dlouho
 - Pokud po 7 dnech neaktivity celý tým aplikaci neotevře, Supabase projekt na free tieru "usne" — stačí ho v Dashboardu znovu probudit, data zůstávají
 - Když budete chtít víc prostoru nebo zálohy: Supabase Pro (25 $/měsíc) — v Dashboardu → **Settings → Billing**
+
+## Bezpečné souběžné zápisy (supabase/bezpecne-zapisy.sql)
+
+**Jednorázové zapnutí:** v Supabase → **SQL Editor** → New query → vlož celý soubor `supabase/bezpecne-zapisy.sql` → **Run**. Jen přidá sloupec `verze` k zakázkám a poptávkám, zakáže přidělování čísel nepřihlášeným a dovolí měnit Nastavení (sazby, údaje firmy, pracovníci) jen správci — ostatní ho vůbec neuvidí. Nic nemaže, jde spustit i opakovaně. Bez něj aplikace funguje, ale když dva lidé uloží ke stejné zakázce ve stejnou vteřinu, může se jeden zápis ztratit.
